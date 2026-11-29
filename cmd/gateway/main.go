@@ -116,12 +116,13 @@ func setUpHTTPServer(c core.Container[AppResources]) core.StopFn {
 	cfg := c.GetResources().Config
 	l := c.GetResources().Logger
 	grace := cfg.App.ShutdownGrace.Std()
+	res := c.GetResources()
 
 	srv := http_server.NewHttpServer(&http_server.HttpServerOptions{
 		Name:    "gateway",
 		Address: cfg.Server.Addr,
 		ConnectedRoutes: func(e *echo.Echo) {
-			//empty for now
+			res.Proxy.Register(e, proxy.Middleware(res.Auth))
 		},
 		Log:              l,
 		GracefullTimeout: grace,

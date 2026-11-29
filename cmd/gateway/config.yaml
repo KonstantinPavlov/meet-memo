@@ -4,7 +4,7 @@ app:
 server:
   addr: :8080
 auth:
-  token: dev_internal_token
+  token: dev-internal-token
 proxy:
   timeout: 30s
 routes:

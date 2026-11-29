@@ -14,7 +14,6 @@ func Middleware(a auth.Authenticator) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			id, err := a.Authenticate(c.Request())
-
 			switch {
 			case err == nil:
 				c.SetRequest(c.Request().WithContext(identity.With(c.Request().Context(), id)))
