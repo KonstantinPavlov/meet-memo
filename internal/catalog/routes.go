@@ -1,7 +1,7 @@
 package catalog
 
 import (
-	"github.com/KonstantinPavlov/meet-memo/internal/gateway/auth"
+	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/labstack/echo/v5"

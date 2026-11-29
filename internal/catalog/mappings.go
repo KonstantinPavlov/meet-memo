@@ -9,7 +9,7 @@ import (
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/client"
-	"github.com/KonstantinPavlov/meet-memo/internal/gateway/auth"
+	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/labstack/echo/v5"
 )
 

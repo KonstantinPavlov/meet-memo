@@ -1,4 +1,4 @@
-package proxy_test
+package gateway
 
 import (
 	"encoding/json"
@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
-	"github.com/KonstantinPavlov/meet-memo/internal/gateway/auth"
-	"github.com/KonstantinPavlov/meet-memo/internal/gateway/proxy"
+	"github.com/KonstantinPavlov/meet-memo/internal/auth"
+
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
@@ -83,7 +83,7 @@ func TestMiddleware(t *testing.T) {
 				return c.NoContent(http.StatusOK)
 			}
 
-			mw := proxy.Middleware(tt.authMock)
+			mw := Middleware(tt.authMock)
 			err := mw(nextHandler)(c)
 
 			assert.NoError(t, err)

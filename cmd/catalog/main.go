@@ -15,7 +15,7 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/catalog"
 	"github.com/KonstantinPavlov/meet-memo/internal/config"
 	"github.com/KonstantinPavlov/meet-memo/internal/core"
-	"github.com/KonstantinPavlov/meet-memo/internal/gateway/auth"
+	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/KonstantinPavlov/meet-memo/internal/http_server"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/labstack/echo/v5"

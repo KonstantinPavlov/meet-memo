@@ -7,7 +7,7 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/client"
 	"github.com/KonstantinPavlov/meet-memo/internal/domain"
-	"github.com/KonstantinPavlov/meet-memo/internal/gateway/auth"
+	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/google/uuid"

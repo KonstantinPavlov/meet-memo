@@ -14,8 +14,8 @@ import (
 
 	"github.com/KonstantinPavlov/meet-memo/internal/config"
 	"github.com/KonstantinPavlov/meet-memo/internal/core"
-	"github.com/KonstantinPavlov/meet-memo/internal/gateway/auth"
-	"github.com/KonstantinPavlov/meet-memo/internal/gateway/proxy"
+	"github.com/KonstantinPavlov/meet-memo/internal/auth"
+	"github.com/KonstantinPavlov/meet-memo/internal/gateway"
 	"github.com/KonstantinPavlov/meet-memo/internal/http_server"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
@@ -27,7 +27,7 @@ type AppConfig struct {
 	Server config.Server       `yaml:"server"`
 	Auth   config.Auth         `yaml:"auth"`
 	Proxy  Proxy               `yaml:"proxy"`
-	Routes []proxy.RouteConfig `yaml:"routes"`
+	Routes []gateway.RouteConfig `yaml:"routes"`
 	Tokens []Token             `yaml:"tokens"`
 }
 
@@ -45,7 +45,7 @@ type AppResources struct {
 	Logger     *logger.Logger
 	Config     *AppConfig
 	Auth       auth.Authenticator
-	Proxy      *proxy.Proxy
+	Proxy      *gateway.Proxy
 	HTTPServer http_server.HttpServer
 }
 
@@ -78,7 +78,7 @@ func setUpProxy(c core.Container[AppResources]) core.StopFn {
 		return func() {}
 	}
 	if cfg.Proxy.Timeout.Std() <= 0 {
-		c.Stop(fmt.Errorf("%w: proxy.timeout must be positive and greater than 0 ", errConfig))
+		c.Stop(fmt.Errorf("%w: gateway.timeout must be positive and greater than 0 ", errConfig))
 		return func() {}
 	}
 	tokens := make(map[string]string, len(cfg.Tokens))
@@ -93,7 +93,7 @@ func setUpProxy(c core.Container[AppResources]) core.StopFn {
 			return func() {}
 		}
 	}
-	routes, err := proxy.ParseRoutes(cfg.Routes)
+	routes, err := gateway.ParseRoutes(cfg.Routes)
 	if err != nil {
 		c.Stop(fmt.Errorf("%w: %w", errConfig, err))
 		return func() {}
@@ -102,8 +102,8 @@ func setUpProxy(c core.Container[AppResources]) core.StopFn {
 		l.Warn("gateway started without routes")
 	}
 	c.GetResources().Auth = auth.TokenAuthenticator{Tokens: tokens}
-	c.GetResources().Proxy = proxy.New(
-		proxy.Config{
+	c.GetResources().Proxy = gateway.New(
+		gateway.Config{
 			Routes:  routes,
 			Token:   cfg.Auth.Token,
 			Timeout: cfg.Proxy.Timeout.Std(),
@@ -122,7 +122,7 @@ func setUpHTTPServer(c core.Container[AppResources]) core.StopFn {
 		Name:    "gateway",
 		Address: cfg.Server.Addr,
 		ConnectedRoutes: func(e *echo.Echo) {
-			res.Proxy.Register(e, proxy.Middleware(res.Auth))
+			res.Proxy.Register(e, gateway.Middleware(res.Auth))
 		},
 		Log:              l,
 		GracefullTimeout: grace,

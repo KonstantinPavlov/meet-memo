@@ -1,11 +1,11 @@
-package proxy
+package gateway
 
 import (
 	"errors"
 	"net/http"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
-	"github.com/KonstantinPavlov/meet-memo/internal/gateway/auth"
+	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/labstack/echo/v5"
 )

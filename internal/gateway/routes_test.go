@@ -1,21 +1,20 @@
-package proxy_test
+package gateway
 
 import (
 	"testing"
 
-	"github.com/KonstantinPavlov/meet-memo/internal/gateway/proxy"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestParseRoutes(t *testing.T) {
 	t.Run("valid routes sorted by prefix length descending", func(t *testing.T) {
-		cfgs := []proxy.RouteConfig{
+		cfgs := []RouteConfig{
 			{Path: "/api", Upstream: "http://api:8080"},
 			{Path: "  /api/v1/users  ", Upstream: "https://users.internal:9000"},
 			{Path: "/api/v1", Upstream: "http://v1:8081"},
 		}
 
-		routes, err := proxy.ParseRoutes(cfgs)
+		routes, err := ParseRoutes(cfgs)
 		assert.NoError(t, err)
 		assert.Len(t, routes, 3)
 
@@ -30,67 +29,67 @@ func TestParseRoutes(t *testing.T) {
 	})
 
 	t.Run("empty config slice", func(t *testing.T) {
-		routes, err := proxy.ParseRoutes(nil)
+		routes, err := ParseRoutes(nil)
 		assert.NoError(t, err)
 		assert.Empty(t, routes)
 	})
 
 	errorCases := []struct {
 		name string
-		cfgs []proxy.RouteConfig
+		cfgs []RouteConfig
 	}{
 		{
 			name: "empty path",
-			cfgs: []proxy.RouteConfig{{Path: "", Upstream: "http://localhost:8080"}},
+			cfgs: []RouteConfig{{Path: "", Upstream: "http://localhost:8080"}},
 		},
 		{
 			name: "whitespace only path",
-			cfgs: []proxy.RouteConfig{{Path: "   ", Upstream: "http://localhost:8080"}},
+			cfgs: []RouteConfig{{Path: "   ", Upstream: "http://localhost:8080"}},
 		},
 		{
 			name: "root slash only",
-			cfgs: []proxy.RouteConfig{{Path: "/", Upstream: "http://localhost:8080"}},
+			cfgs: []RouteConfig{{Path: "/", Upstream: "http://localhost:8080"}},
 		},
 		{
 			name: "missing leading slash",
-			cfgs: []proxy.RouteConfig{{Path: "api/v1", Upstream: "http://localhost:8080"}},
+			cfgs: []RouteConfig{{Path: "api/v1", Upstream: "http://localhost:8080"}},
 		},
 		{
 			name: "trailing slash",
-			cfgs: []proxy.RouteConfig{{Path: "/api/v1/", Upstream: "http://localhost:8080"}},
+			cfgs: []RouteConfig{{Path: "/api/v1/", Upstream: "http://localhost:8080"}},
 		},
 		{
 			name: "duplicate paths",
-			cfgs: []proxy.RouteConfig{
+			cfgs: []RouteConfig{
 				{Path: "/api", Upstream: "http://localhost:8080"},
 				{Path: " /api ", Upstream: "http://localhost:8081"},
 			},
 		},
 		{
 			name: "invalid upstream url",
-			cfgs: []proxy.RouteConfig{{Path: "/api", Upstream: "http://[::1"}},
+			cfgs: []RouteConfig{{Path: "/api", Upstream: "http://[::1"}},
 		},
 		{
 			name: "missing host in upstream",
-			cfgs: []proxy.RouteConfig{{Path: "/api", Upstream: "http://"}},
+			cfgs: []RouteConfig{{Path: "/api", Upstream: "http://"}},
 		},
 		{
 			name: "unsupported scheme ftp",
-			cfgs: []proxy.RouteConfig{{Path: "/api", Upstream: "ftp://files.local"}},
+			cfgs: []RouteConfig{{Path: "/api", Upstream: "ftp://files.local"}},
 		},
 		{
 			name: "missing scheme",
-			cfgs: []proxy.RouteConfig{{Path: "/api", Upstream: "localhost:8080"}},
+			cfgs: []RouteConfig{{Path: "/api", Upstream: "localhost:8080"}},
 		},
 		{
 			name: "upstream contains userinfo",
-			cfgs: []proxy.RouteConfig{{Path: "/api", Upstream: "http://user:pass@localhost:8080"}},
+			cfgs: []RouteConfig{{Path: "/api", Upstream: "http://user:pass@localhost:8080"}},
 		},
 	}
 
 	for _, tc := range errorCases {
 		t.Run(tc.name, func(t *testing.T) {
-			routes, err := proxy.ParseRoutes(tc.cfgs)
+			routes, err := ParseRoutes(tc.cfgs)
 			assert.Error(t, err)
 			assert.Nil(t, routes)
 		})
@@ -98,7 +97,7 @@ func TestParseRoutes(t *testing.T) {
 }
 
 func TestMatch(t *testing.T) {
-	routes, err := proxy.ParseRoutes([]proxy.RouteConfig{
+	routes, err := ParseRoutes([]RouteConfig{
 		{Path: "/api", Upstream: "http://api:8080"},
 		{Path: "/api/v1", Upstream: "http://v1:8081"},
 	})
@@ -167,7 +166,7 @@ func TestMatch(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			route, trimmedPath, ok := proxy.Match(routes, tt.requestPath)
+			route, trimmedPath, ok := Match(routes, tt.requestPath)
 			assert.Equal(t, tt.wantMatched, ok)
 			if tt.wantMatched {
 				assert.Equal(t, tt.wantPrefix, route.Prefix)

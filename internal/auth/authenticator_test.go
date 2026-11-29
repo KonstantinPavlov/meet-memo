@@ -1,18 +1,17 @@
-package auth_test
+package auth
 
 import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/KonstantinPavlov/meet-memo/internal/api"
-	"github.com/KonstantinPavlov/meet-memo/internal/gateway/auth"
+	"github.com/KonstantinPavlov/meet-memo/internal/api"	
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestTokenAuthenticator_Authenticate(t *testing.T) {
-	authenticator := auth.TokenAuthenticator{
+	authenticator := TokenAuthenticator{
 		Tokens: map[string]string{
 			"valid-tg-token": "tg",
 			"valid-vk-token": "vk",
@@ -38,28 +37,28 @@ func TestTokenAuthenticator_Authenticate(t *testing.T) {
 			authHeader: "",
 			userID:     "12345",
 			wantID:     identity.Identity{},
-			wantErr:    auth.ErrUnautorized,
+			wantErr:    ErrUnautorized,
 		},
 		{
 			name:       "invalid auth prefix",
 			authHeader: "Basic valid-tg-token",
 			userID:     "12345",
 			wantID:     identity.Identity{},
-			wantErr:    auth.ErrUnautorized,
+			wantErr:    ErrUnautorized,
 		},
 		{
 			name:       "unknown token",
 			authHeader: "Bearer wrong-token",
 			userID:     "12345",
 			wantID:     identity.Identity{},
-			wantErr:    auth.ErrUnautorized,
+			wantErr:    ErrUnautorized,
 		},
 		{
 			name:       "missing user id header",
 			authHeader: "Bearer valid-vk-token",
 			userID:     "",
 			wantID:     identity.Identity{},
-			wantErr:    auth.ErrUserIDRequired,
+			wantErr:    ErrUserIDRequired,
 		},
 	}
 
