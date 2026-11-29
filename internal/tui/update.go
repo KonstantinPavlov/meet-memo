@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/client"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/charmbracelet/bubbles/spinner"
 )
+
+
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 
@@ -96,72 +99,83 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleMainKeys(msg)
 	}
 
+	// Прокидываем внутренние сообщения filepicker (чтение директории и т.д.)
+	if m.modal == modalPickFileCreate || m.modal == modalPickFileAdd {
+		var cmd tea.Cmd
+		m.filepicker, cmd = m.filepicker.Update(msg)
+		if cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
+
 	return m, tea.Batch(cmds...)
 }
 
 func (m Model) handleModalKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		m.modal = modalNone
-		m.titleInput.Blur()
-		m.fileInput.Blur()
-		return m, nil
+	if msg.String() == "ctrl+c" {
+		return m, tea.Quit
+	}
 
-	case "tab", "shift+tab":
-		if m.modal == modalCreate {
-			if m.modalFocus == 0 {
-				m.modalFocus = 1
-				m.titleInput.Blur()
-				m.fileInput.Focus()
-			} else {
-				m.modalFocus = 0
-				m.fileInput.Blur()
-				m.titleInput.Focus()
-			}
-		}
-		return m, nil
-
-	case "enter":
-		filePath := strings.TrimSpace(m.fileInput.Value())
-		if filePath == "" {
-			m.statusLine = "Error: file path is required"
+	// Шаг ввода названия после выбора файла
+	if m.modal == modalEnterTitle {
+		switch msg.String() {
+		case "esc":
+			m.modal = modalNone
+			m.titleInput.Blur()
 			return m, nil
-		}
-
-		if m.modal == modalCreate {
+		case "enter":
 			title := strings.TrimSpace(m.titleInput.Value())
 			m.modal = modalNone
 			m.titleInput.Blur()
-			m.fileInput.Blur()
 			m.loading = true
 			m.statusLine = "Uploading new meeting..."
-			return m, tea.Batch(m.spinner.Tick, cmdCreateMeeting(m.client, filePath, title))
+			return m, tea.Batch(m.spinner.Tick, cmdCreateMeeting(m.client, m.pickedFile, title))
+		}
+		var cmd tea.Cmd
+		m.titleInput, cmd = m.titleInput.Update(msg)
+		return m, cmd
+	}
+
+	// Режим выбора файла через filepicker
+	if msg.String() == "esc" {
+		m.modal = modalNone
+		return m, nil
+	}
+
+	var cmd tea.Cmd
+	m.filepicker, cmd = m.filepicker.Update(msg)
+
+	if didSelect, path := m.filepicker.DidSelectFile(msg); didSelect {
+		m.pickedFile = path
+		if m.modal == modalPickFileCreate {
+			base := filepath.Base(path)
+			defaultTitle := strings.TrimSuffix(base, filepath.Ext(base))
+			m.modal = modalEnterTitle
+			m.titleInput.SetValue(defaultTitle)
+			m.titleInput.Focus()
+			return m, nil
 		}
 
-		if m.modal == modalAddFile {
+		if m.modal == modalPickFileAdd {
 			id := m.selectedMeetingID()
+			m.modal = modalNone
 			if id == "" {
-				m.modal = modalNone
 				return m, nil
 			}
 			nextPart := 1
 			if m.selectedCard != nil {
 				nextPart = len(m.selectedCard.Files) + 1
 			}
-			m.modal = modalNone
-			m.fileInput.Blur()
 			m.loading = true
 			m.statusLine = fmt.Sprintf("Uploading file part #%d...", nextPart)
-			return m, tea.Batch(m.spinner.Tick, cmdAddFile(m.client, id, filePath, nextPart))
+			return m, tea.Batch(m.spinner.Tick, cmdAddFile(m.client, id, path, nextPart))
 		}
 	}
 
-	var cmd tea.Cmd
-	if m.modal == modalCreate && m.modalFocus == 0 {
-		m.titleInput, cmd = m.titleInput.Update(msg)
-	} else {
-		m.fileInput, cmd = m.fileInput.Update(msg)
+	if didSelect, path := m.filepicker.DidSelectDisabledFile(msg); didSelect {
+		m.statusLine = fmt.Sprintf("Unsupported file type: %s", filepath.Base(path))
 	}
+
 	return m, cmd
 }
 
@@ -194,25 +208,20 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 
 	case "n":
-		m.modal = modalCreate
-		m.modalFocus = 0
-		m.titleInput.SetValue("")
-		m.fileInput.SetValue("")
-		m.titleInput.Focus()
-		m.fileInput.Blur()
-		return m, nil
+		m.modal = modalPickFileCreate
+		m.pickedFile = ""
+		m.resizeComponents()
+		return m, m.filepicker.Init()
 
 	case "a":
 		if m.selectedMeetingID() == "" {
 			m.statusLine = "Select a meeting first to add a file"
 			return m, nil
 		}
-		m.modal = modalAddFile
-		m.modalFocus = 1
-		m.fileInput.SetValue("")
-		m.titleInput.Blur()
-		m.fileInput.Focus()
-		return m, nil
+		m.modal = modalPickFileAdd
+		m.pickedFile = ""
+		m.resizeComponents()
+		return m, m.filepicker.Init()
 
 	case "tab":
 		if m.focus == focusList {
@@ -286,7 +295,7 @@ func (m *Model) resizeComponents() {
 	m.viewport.Width = rightWidth
 	m.viewport.Height = max(bodyHeight-4, 3)
 	m.titleInput.Width = min(max(m.width-20, 30), 70)
-	m.fileInput.Width = min(max(m.width-20, 30), 70)
+	m.filepicker.SetHeight(max(bodyHeight-8, 5))
 	m.syncViewportContent()
 }
 
@@ -299,7 +308,6 @@ func (m *Model) syncViewportContent() {
 	c := m.selectedCard
 	var b strings.Builder
 
-	// 1. Блок файлов
 	fmt.Fprintf(&b, "=== FILES (%d) ===\n", len(c.Files))
 	if len(c.Files) == 0 {
 		b.WriteString("(No files attached)\n")
@@ -309,7 +317,6 @@ func (m *Model) syncViewportContent() {
 		}
 	}
 
-	// 2. Блок саммари
 	b.WriteString("\n=== SUMMARY ===\n")
 	if c.Summary != nil && *c.Summary != "" {
 		b.WriteString(*c.Summary)
@@ -318,7 +325,6 @@ func (m *Model) syncViewportContent() {
 		b.WriteString("(Summary is not available yet)\n")
 	}
 
-	// 3. Блок транскрипта
 	b.WriteString("\n=== TRANSCRIPT ===\n")
 	if m.transcript != "" {
 		b.WriteString(m.transcript)

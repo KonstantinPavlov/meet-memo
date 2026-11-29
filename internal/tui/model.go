@@ -1,13 +1,17 @@
 package tui
 
 import (
+	"os"
+
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/client"
 	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/filepicker"
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 )
+
 
 type paneFocus int
 
@@ -28,8 +32,9 @@ type modalMode int
 
 const (
 	modalNone modalMode = iota
-	modalCreate
-	modalAddFile
+	modalPickFileCreate
+	modalEnterTitle
+	modalPickFileAdd
 )
 
 type Model struct {
@@ -38,10 +43,9 @@ type Model struct {
 	width  int
 	height int
 
-	focus      paneFocus
-	activeTab  detailTab
-	modal      modalMode
-	modalFocus int
+	focus     paneFocus
+	activeTab detailTab
+	modal     modalMode
 
 	searching  bool
 	loading    bool
@@ -56,10 +60,11 @@ type Model struct {
 
 	selectedCard *api.MeetingCard
 	transcript   string
+	pickedFile   string
 
 	searchInput textinput.Model
 	titleInput  textinput.Model
-	fileInput   textinput.Model
+	filepicker  filepicker.Model
 	viewport    viewport.Model
 	spinner     spinner.Model
 }
@@ -70,12 +75,19 @@ func NewModel(c *client.Client) Model {
 	ti.CharLimit = 128
 
 	titleIn := textinput.New()
-	titleIn.Placeholder = "Weekly sync..."
+	titleIn.Placeholder = "Meeting title..."
 	titleIn.CharLimit = 128
 
-	fileIn := textinput.New()
-	fileIn.Placeholder = "/path/to/audio.mp3 or ~/Downloads/call.m4a"
-	fileIn.CharLimit = 512
+	fp := filepicker.New()
+	fp.AllowedTypes = []string{".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac", ".mp4", ".txt"}
+	fp.ShowHidden = false
+	fp.ShowSize = true
+	fp.ShowPermissions = false
+	if dir, err := os.Getwd(); err == nil {
+		fp.CurrentDirectory = dir
+	} else if home, err := os.UserHomeDir(); err == nil {
+		fp.CurrentDirectory = home
+	}
 
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
@@ -87,7 +99,7 @@ func NewModel(c *client.Client) Model {
 		loading:     true,
 		searchInput: ti,
 		titleInput:  titleIn,
-		fileInput:   fileIn,
+		filepicker:  fp,
 		viewport:    viewport.New(0, 0),
 		spinner:     sp,
 	}
@@ -96,6 +108,7 @@ func NewModel(c *client.Client) Model {
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
 		m.spinner.Tick,
+		m.filepicker.Init(),
 		cmdLoadMe(m.client),
 		cmdLoadList(m.client, 50, 0),
 	)

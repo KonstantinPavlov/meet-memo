@@ -2,10 +2,12 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 )
+
 var (
 	baseBox = lipgloss.NewStyle().
 		Border(lipgloss.NormalBorder()).
@@ -59,29 +61,38 @@ func (m Model) renderHeader() string {
 
 func (m Model) renderModal() string {
 	bodyHeight := max(m.height-6, 10)
+	modalWidth := min(max(m.width-8, 45), 90)
 	var b strings.Builder
 
-	if m.modal == modalCreate {
-		b.WriteString("NEW MEETING\n")
+	switch m.modal {
+	case modalEnterTitle:
+		b.WriteString("NEW MEETING — ENTER TITLE\n")
 		b.WriteString("────────────────────────────────────────\n\n")
-		b.WriteString("Title (optional):\n")
+		fmt.Fprintf(&b, "Selected file: %s\n\n", filepath.Base(m.pickedFile))
+		b.WriteString("Title (press Enter to use default):\n")
 		b.WriteString(m.titleInput.View())
-		b.WriteString("\n\nFile path (.mp3, .m4a, .wav, .ogg, .flac, .aac, .mp4, .txt):\n")
-		b.WriteString(m.fileInput.View())
-		b.WriteString("\n\n[Tab] switch field | [Enter] upload | [Esc] cancel")
-	} else {
+		b.WriteString("\n\n[Enter] upload | [Esc] cancel")
+
+	case modalPickFileCreate:
+		b.WriteString("NEW MEETING — SELECT FILE\n")
+		fmt.Fprintf(&b, "Dir: %s\n", truncate(m.filepicker.CurrentDirectory, modalWidth-10))
+		b.WriteString("────────────────────────────────────────\n")
+		b.WriteString(m.filepicker.View())
+		b.WriteString("\n[↑/↓] move | [Enter/→] open/select | [←/Backspace] up | [Esc] cancel")
+
+	case modalPickFileAdd:
 		title := m.selectedMeetingID()
 		if m.selectedCard != nil {
 			title = m.selectedCard.Title
 		}
-		fmt.Fprintf(&b, "ADD FILE TO: %s\n", title)
-		b.WriteString("────────────────────────────────────────\n\n")
-		b.WriteString("File path (.mp3, .m4a, .wav, .ogg, .flac, .aac, .mp4, .txt):\n")
-		b.WriteString(m.fileInput.View())
-		b.WriteString("\n\n[Enter] upload | [Esc] cancel")
+		fmt.Fprintf(&b, "ADD FILE TO: %s\n", truncate(title, modalWidth-18))
+		fmt.Fprintf(&b, "Dir: %s\n", truncate(m.filepicker.CurrentDirectory, modalWidth-10))
+		b.WriteString("────────────────────────────────────────\n")
+		b.WriteString(m.filepicker.View())
+		b.WriteString("\n[↑/↓] move | [Enter/→] open/select | [←/Backspace] up | [Esc] cancel")
 	}
 
-	box := modalBox.Width(min(max(m.width-10, 40), 80)).Render(b.String())
+	box := modalBox.Width(modalWidth).Render(b.String())
 	return lipgloss.Place(m.width, bodyHeight+2, lipgloss.Center, lipgloss.Center, box)
 }
 
