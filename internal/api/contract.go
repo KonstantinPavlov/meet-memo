@@ -35,6 +35,16 @@ func ContentTypeForFilename(path string) string {
 	return "application/octet-stream"
 }
 
+func AllowedMediaType(contentType string) bool {
+	contentType = strings.ToLower(strings.TrimSpace(contentType))
+	for _, allowed := range contentTypeByExt {
+		if contentType == allowed {
+			return true
+		}
+	}
+	return false
+}
+
 type ErrorBody struct {
 	Error ErrorDetail `json:"error"`
 }

@@ -1,0 +1,10 @@
+app:
+  log_level: info
+  shutdown_grace: 30s
+server:
+  addr: :8081
+auth:
+  token: dev-internal-token
+limits:
+  max_upload_bytes: 104857600 #100 Mb
+  max_chat_body_size: 65536 #64 Kb

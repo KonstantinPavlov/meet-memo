@@ -1,0 +1,38 @@
+package domain
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type User struct {
+	ID          uuid.UUID
+	Source      string
+	ExtrnalID   string
+	DisplayName string
+	CreatedAt   time.Time
+}
+
+type Meeting struct {
+	ID        uuid.UUID
+	OwnerID   uuid.UUID
+	Title     string
+	Status    string
+	Files     []MeetingFile
+	Summary   string
+	Transcript   string
+	CreatedAt time.Time
+}
+
+type MeetingFile struct {
+	ID               uuid.UUID
+	MeetingID        uuid.UUID
+	Position         int
+	OriginalFileName string
+	ContentType      string
+	SizeBytes        int64
+	Checksum         string
+	StorageKey       string
+	CreatedAt        time.Time
+}
