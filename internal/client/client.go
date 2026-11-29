@@ -25,6 +25,21 @@ type Client struct {
 	http     *http.Client
 }
 
+type API interface {
+	Me(ctx context.Context) (api.User, error)
+	List(ctx context.Context, limit, offset int) ([]api.ListItem, error)
+	Get(ctx context.Context, id string) (api.MeetingCard, error)
+	Status(ctx context.Context, id string) (api.StatusView, error)
+	Create(ctx context.Context, path, title string) (api.CreatedResponse, error)
+	AddFile(ctx context.Context, meetingID, path string, part int) (api.AddFileResponse, error)
+	Transcript(ctx context.Context, id string) (string, error)
+	Summary(ctx context.Context, meetingID string) (string, error)
+	Find(ctx context.Context, keyword string) ([]api.Found, error)
+	Chat(ctx context.Context, meetingID, question string) (api.Answer, error)
+	Retry(ctx context.Context, meetingID string) error
+	Delete(ctx context.Context, meetingID string) error
+}
+
 const defaultTimeout = 30 * time.Second
 
 func New(api, basePath, token, user string, timeout time.Duration) *Client {

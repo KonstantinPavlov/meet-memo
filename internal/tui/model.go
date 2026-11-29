@@ -5,13 +5,12 @@ import (
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/client"
-	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/filepicker"
+	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 )
-
 
 type paneFocus int
 
@@ -38,7 +37,7 @@ const (
 )
 
 type Model struct {
-	client *client.Client
+	client client.API
 
 	width  int
 	height int
@@ -69,7 +68,7 @@ type Model struct {
 	spinner     spinner.Model
 }
 
-func NewModel(c *client.Client) Model {
+func NewModel(c client.API) Model {
 	ti := textinput.New()
 	ti.Placeholder = "Search meetings..."
 	ti.CharLimit = 128

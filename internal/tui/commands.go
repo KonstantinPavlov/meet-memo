@@ -28,7 +28,7 @@ type (
 	errMsg            struct{ err error }
 )
 
-func cmdLoadMe(c *client.Client) tea.Cmd {
+func cmdLoadMe(c client.API) tea.Cmd {
 	return func() tea.Msg {
 		u, err := c.Me(context.Background())
 		if err != nil {
@@ -38,7 +38,7 @@ func cmdLoadMe(c *client.Client) tea.Cmd {
 	}
 }
 
-func cmdLoadList(c *client.Client, limit, offset int) tea.Cmd {
+func cmdLoadList(c client.API, limit, offset int) tea.Cmd {
 	return func() tea.Msg {
 		items, err := c.List(context.Background(), limit, offset)
 		if err != nil {
@@ -48,7 +48,7 @@ func cmdLoadList(c *client.Client, limit, offset int) tea.Cmd {
 	}
 }
 
-func cmdLoadDetails(c *client.Client, id string) tea.Cmd {
+func cmdLoadDetails(c client.API, id string) tea.Cmd {
 	return func() tea.Msg {
 		ctx := context.Background()
 		card, err := c.Get(ctx, id)
@@ -63,7 +63,7 @@ func cmdLoadDetails(c *client.Client, id string) tea.Cmd {
 	}
 }
 
-func cmdFind(c *client.Client, query string) tea.Cmd {
+func cmdFind(c client.API, query string) tea.Cmd {
 	return func() tea.Msg {
 		items, err := c.Find(context.Background(), query)
 		if err != nil {
@@ -73,7 +73,7 @@ func cmdFind(c *client.Client, query string) tea.Cmd {
 	}
 }
 
-func cmdCreateMeeting(c *client.Client, filePath, title string) tea.Cmd {
+func cmdCreateMeeting(c client.API, filePath, title string) tea.Cmd {
 	return func() tea.Msg {
 		resolved := expandHome(filePath)
 		resp, err := c.Create(context.Background(), resolved, title)
@@ -84,7 +84,7 @@ func cmdCreateMeeting(c *client.Client, filePath, title string) tea.Cmd {
 	}
 }
 
-func cmdAddFile(c *client.Client, meetingID, filePath string, part int) tea.Cmd {
+func cmdAddFile(c client.API, meetingID, filePath string, part int) tea.Cmd {
 	return func() tea.Msg {
 		resolved := expandHome(filePath)
 		resp, err := c.AddFile(context.Background(), meetingID, resolved, part)
