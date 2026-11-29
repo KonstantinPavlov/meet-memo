@@ -147,9 +147,9 @@ func TestMatch(t *testing.T) {
 			wantTrimmedURL: "/health",
 		},
 		{
-			name:        "partial segment name does not match",
-			requestPath: "/apiv2/users",
-			wantMatched: false,
+			name:           "partial segment name does not match",
+			requestPath:    "/apiv2/users",
+			wantMatched:    false,
 		},
 		{
 			name:           "path traversal resolved by path.Clean",

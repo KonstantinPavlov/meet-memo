@@ -19,16 +19,17 @@ type Route struct {
 }
 
 func ParseRoutes(cfgs []RouteConfig) ([]Route, error) {
-	routes := make([]Route, len(cfgs))
+	routes := make([]Route, 0, len(cfgs)) // 0 — начальная длина, len(cfgs) — capacity
 	seen := make(map[string]bool, len(cfgs))
 	for _, cfg := range cfgs {
 		p := strings.TrimSpace(cfg.Path)
 		if p == "" || !strings.HasPrefix(p, "/") || strings.HasSuffix(p, "/") {
-			return nil, fmt.Errorf("route pat %q must start with / and have no trailing / ", cfg.Path)
+			return nil, fmt.Errorf("route path %q must start with / and have no trailing /", cfg.Path)
 		}
 		if seen[p] {
 			return nil, fmt.Errorf("duplicate route path %q", p)
 		}
+		seen[p] = true
 		up, err := url.Parse(cfg.Upstream)
 		if err != nil || up.Host == "" || (up.Scheme != "http" && up.Scheme != "https") || up.User != nil {
 			return nil, fmt.Errorf("route %q has invalid upstream %q", p, cfg.Upstream)
