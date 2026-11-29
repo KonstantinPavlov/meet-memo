@@ -11,6 +11,8 @@ type DefaultBuilder interface {
 	LevelStr(s string) DefaultBuilder
 }
 
+
+
 func NewDefaultBuilder() (db DefaultBuilder) {
 	return &defaultBuilder{
 		level: slog.LevelDebug,

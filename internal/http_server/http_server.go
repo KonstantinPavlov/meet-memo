@@ -34,12 +34,13 @@ type HttpServer interface {
 }
 
 type HttpServerOptions struct {
-	Name            string
-	Address         string
-	ConnectedRoutes Router
-	Log             *logger.Logger
-	HealthURI       string
-	MetricURI       string
+	Name             string
+	Address          string
+	ConnectedRoutes  Router
+	Log              *logger.Logger
+	HealthURI        string
+	MetricURI        string
+	GracefullTimeout time.Duration
 }
 
 func DefaultHttpServerOptions() (opts *HttpServerOptions) {
@@ -49,9 +50,10 @@ func DefaultHttpServerOptions() (opts *HttpServerOptions) {
 		ConnectedRoutes: func(e *echo.Echo) {
 			//no default routes!
 		},
-		Log:       logger.New(),
-		HealthURI: "/health",
-		MetricURI: "/metrics",
+		Log:              logger.New(),
+		HealthURI:        "/health",
+		MetricURI:        "/metrics",
+		GracefullTimeout: 10 * time.Second,
 	}
 }
 
@@ -71,7 +73,7 @@ func (s *server) Start(ctx context.Context) (err error) {
 		"https://labstack.com\n\n\x1b[0m")
 	sc := echo.StartConfig{
 		Address:         s.opt.Address,
-		GracefulTimeout: 10 * time.Second,
+		GracefulTimeout: s.opt.GracefullTimeout,
 		HideBanner:      false,
 		HidePort:        false,
 	}
@@ -83,6 +85,10 @@ func (s server) Stop() {
 }
 
 func NewHttpServer(opts *HttpServerOptions) (s HttpServer) {
+	if opts.GracefullTimeout <= 0 {
+		opts.GracefullTimeout = 10 * time.Second
+
+	}
 	srv := &server{echo: echo.New(), opt: opts}
 	srv.echo.Logger = opts.Log.Logger
 	srv.opt.ConnectedRoutes(srv.echo)

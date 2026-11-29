@@ -46,6 +46,10 @@ func (l *Logger) WithAttrs(attrs []slog.Attr) *Logger {
 	return &Logger{Logger: l.Logger.With(args...)}
 }
 
+func NewWithLevel(l slog.Level) (logger *Logger) {
+	return &Logger{Logger: slog.New(NewDefaultBuilder().Level(l).Build(os.Stdout))}
+}
+
 func (l *Logger) WithGroup(name string) *Logger {
 	return &Logger{Logger: l.Logger.WithGroup(name)}
 }

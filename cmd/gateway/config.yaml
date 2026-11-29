@@ -1,0 +1,15 @@
+app:
+  log_level: info
+  shutdown_grace: 30s
+server:
+  addr: :8080
+auth:
+  token: dev_internal_token
+proxy:
+  timeout: 30s
+routes:
+  - path: /v1
+    upstream: http://localhost:8081
+tokens:
+  - token: dev-cli-token
+    source: cli
