@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/KonstantinPavlov/meet-memo/internal/config"
 	"github.com/KonstantinPavlov/meet-memo/internal/core"
-	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/KonstantinPavlov/meet-memo/internal/gateway"
 	"github.com/KonstantinPavlov/meet-memo/internal/http_server"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
@@ -23,12 +23,12 @@ import (
 )
 
 type AppConfig struct {
-	App    config.App          `yaml:"app"`
-	Server config.Server       `yaml:"server"`
-	Auth   config.Auth         `yaml:"auth"`
-	Proxy  Proxy               `yaml:"proxy"`
+	App    config.App            `yaml:"app"`
+	Server config.Server         `yaml:"server"`
+	Auth   config.Auth           `yaml:"auth"`
+	Proxy  Proxy                 `yaml:"proxy"`
 	Routes []gateway.RouteConfig `yaml:"routes"`
-	Tokens []Token             `yaml:"tokens"`
+	Tokens []Token               `yaml:"tokens"`
 }
 
 type Proxy struct {
@@ -92,6 +92,7 @@ func setUpProxy(c core.Container[AppResources]) core.StopFn {
 			c.Stop(fmt.Errorf("%w: token %q is listed for sources %q and %q", errConfig, token.Token, prev, token.Source))
 			return func() {}
 		}
+		tokens[token.Token] = token.Source
 	}
 	routes, err := gateway.ParseRoutes(cfg.Routes)
 	if err != nil {
@@ -101,7 +102,7 @@ func setUpProxy(c core.Container[AppResources]) core.StopFn {
 	if len(routes) == 0 {
 		l.Warn("gateway started without routes")
 	}
-	c.GetResources().Auth = auth.TokenAuthenticator{Tokens: tokens}
+	c.GetResources().Auth = auth.GatewayAuthenticator{Tokens: tokens}
 	c.GetResources().Proxy = gateway.New(
 		gateway.Config{
 			Routes:  routes,

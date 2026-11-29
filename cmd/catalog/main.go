@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/KonstantinPavlov/meet-memo/internal/catalog"
 	"github.com/KonstantinPavlov/meet-memo/internal/config"
 	"github.com/KonstantinPavlov/meet-memo/internal/core"
-	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/KonstantinPavlov/meet-memo/internal/http_server"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/labstack/echo/v5"
@@ -72,9 +72,7 @@ func setUpHTTPServer(c core.Container[AppResources]) core.StopFn {
 	log := c.GetResources().Logger
 	grace := cfg.App.ShutdownGrace.Std()
 
-	tokens := make(map[string]string, 1)
-	tokens[c.GetResources().Config.Auth.Token] = "cli"
-	auth := auth.TokenAuthenticator{Tokens: tokens}
+	auth := auth.InternalAuthenticator{Token: c.GetResources().Config.Auth.Token}
 
 	srv := http_server.NewHttpServer(&http_server.HttpServerOptions{
 		Name:    "catalog",

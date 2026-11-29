@@ -5,13 +5,13 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/KonstantinPavlov/meet-memo/internal/api"	
+	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestTokenAuthenticator_Authenticate(t *testing.T) {
-	authenticator := TokenAuthenticator{
+	authenticator := GatewayAuthenticator{
 		Tokens: map[string]string{
 			"valid-tg-token": "tg",
 			"valid-vk-token": "vk",

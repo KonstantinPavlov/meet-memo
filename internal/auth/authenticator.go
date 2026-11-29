@@ -14,11 +14,11 @@ var (
 	ErrUserIDRequired = errors.New("X-User-Id is required")
 )
 
-type TokenAuthenticator struct {
-	Tokens map[string]string // tokemn -> source vk cli tg
+type GatewayAuthenticator struct {
+	Tokens map[string]string // token -> source vk cli tg
 }
 
-func (a TokenAuthenticator) Authenticate(r *http.Request) (identity.Identity, error) {
+func (a GatewayAuthenticator) Authenticate(r *http.Request) (identity.Identity, error) {
 	const prefix = "Bearer "
 	header := r.Header.Get("Authorization")
 	if !strings.HasPrefix(header, prefix) {
@@ -29,6 +29,26 @@ func (a TokenAuthenticator) Authenticate(r *http.Request) (identity.Identity, er
 		return identity.Identity{}, ErrUnautorized
 	}
 
+	externalID := r.Header.Get(api.HeaderUserID)
+	if externalID == "" {
+		return identity.Identity{}, ErrUserIDRequired
+	}
+	return identity.Identity{Source: source, ExternalID: externalID}, nil
+}
+
+type InternalAuthenticator struct {
+	Token string
+}
+
+func (a InternalAuthenticator) Authenticate(r *http.Request) (identity.Identity, error) {
+	if r.Header.Get(api.HeaderToken) != a.Token {
+		return identity.Identity{}, ErrUnautorized
+	}
+
+	source := r.Header.Get(api.HeaderUserSource)
+	if !identity.ValidSource(source) {
+		return identity.Identity{}, ErrUnautorized
+	}
 	externalID := r.Header.Get(api.HeaderUserID)
 	if externalID == "" {
 		return identity.Identity{}, ErrUserIDRequired
