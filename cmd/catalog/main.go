@@ -16,16 +16,20 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/catalog"
 	"github.com/KonstantinPavlov/meet-memo/internal/config"
 	"github.com/KonstantinPavlov/meet-memo/internal/core"
+	"github.com/KonstantinPavlov/meet-memo/internal/filestore"
+	"github.com/KonstantinPavlov/meet-memo/internal/filestore/local"
+	"github.com/KonstantinPavlov/meet-memo/internal/filestore/minio"
 	"github.com/KonstantinPavlov/meet-memo/internal/http_server"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/labstack/echo/v5"
 )
 
 type AppConfig struct {
-	App    config.App    `yaml:"app"`
-	Server config.Server `yaml:"server"`
-	Auth   config.Auth   `yaml:"auth"`
-	Limits Limits        `yaml:"limits"`
+	App     config.App           `yaml:"app"`
+	Server  config.Server        `yaml:"server"`
+	Auth    config.Auth          `yaml:"auth"`
+	Limits  Limits               `yaml:"limits"`
+	Storage config.StorageConfig `yaml:"storage"`
 }
 
 type Limits struct {
@@ -37,6 +41,7 @@ type AppResources struct {
 	ConfigPath string
 	Logger     *logger.Logger
 	Config     *AppConfig
+	Store      filestore.Store
 	Service    catalog.MeetingService
 	HTTPServer http_server.HttpServer
 }
@@ -61,8 +66,32 @@ func setUpLogger(c core.Container[AppResources]) core.StopFn {
 	return func() {}
 }
 
+func setUpStorage(c core.Container[AppResources]) core.StopFn {
+	storageCfg := c.GetResources().Config.Storage
+	if storageCfg.Kind == "local" {
+		store, err := local.New(storageCfg.LocalPath)
+		if err != nil {
+			c.Stop(fmt.Errorf("%w: %w", errConfig, err))
+			return func() {}
+		}
+		c.GetResources().Store = store
+		return func() {}
+	}
+	if storageCfg.Kind == "minio" {
+		store, err := minio.New(c.GetContext(), storageCfg.S3Config)
+		if err != nil {
+			c.Stop(fmt.Errorf("%w: %w", errConfig, err))
+			return func() {}
+		}
+		c.GetResources().Store = store
+	}
+	c.Stop(fmt.Errorf("%w: Failed to create storage with kind %q", errConfig, storageCfg.Kind))
+	return func() {}
+
+}
+
 func setUpService(c core.Container[AppResources]) core.StopFn {
-	service := catalog.NewMemoryMeetingService()
+	service := catalog.NewMemoryMeetingService(c.GetResources().Store)
 	c.GetResources().Service = service
 	return func() {}
 }
@@ -129,6 +158,7 @@ func main() {
 	if err := container.Start(
 		setUpConfig,
 		setUpLogger,
+		setUpStorage,
 		setUpService,
 		setUpHTTPServer,
 	); err != nil {

@@ -2,43 +2,56 @@ package catalog
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"io"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/domain"
+	"github.com/KonstantinPavlov/meet-memo/internal/filestore"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/google/uuid"
 )
 
 type MemoryMeetingService struct {
 	mu       sync.RWMutex
+	store    filestore.Store
 	users    map[string]domain.User
 	meetings map[uuid.UUID]domain.Meeting
 	owners   map[uuid.UUID]string
 }
 
-func NewMemoryMeetingService() *MemoryMeetingService {
+func NewMemoryMeetingService(store filestore.Store) *MemoryMeetingService {
 	return &MemoryMeetingService{
+		store:    store,
 		users:    make(map[string]domain.User),
 		meetings: make(map[uuid.UUID]domain.Meeting),
 		owners:   make(map[uuid.UUID]string),
 	}
 }
 
+func cloneMeeting(m domain.Meeting) domain.Meeting {
+	m.Files = slices.Clone(m.Files)
+	return m
+}
+
 func ownerKey(id identity.Identity) string {
 	return id.Source + ":" + id.ExternalID
 }
 
-func (s *MemoryMeetingService) Me(ctx context.Context, id identity.Identity) (domain.User, error) {
+func (s *MemoryMeetingService) getOrCreateUser(id identity.Identity) domain.User {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	key := ownerKey(id)
 	if u, ok := s.users[key]; ok {
-		return u, nil
+		return u
 	}
 
 	u := domain.User{
@@ -49,7 +62,11 @@ func (s *MemoryMeetingService) Me(ctx context.Context, id identity.Identity) (do
 		CreatedAt:   time.Now().UTC(),
 	}
 	s.users[key] = u
-	return u, nil
+	return u
+}
+
+func (s *MemoryMeetingService) Me(ctx context.Context, id identity.Identity) (domain.User, error) {
+	return s.getOrCreateUser(id), nil
 }
 
 func (s *MemoryMeetingService) List(ctx context.Context, id identity.Identity, page Page) ([]domain.Meeting, error) {
@@ -60,7 +77,7 @@ func (s *MemoryMeetingService) List(ctx context.Context, id identity.Identity, p
 	var list []domain.Meeting
 	for mID, m := range s.meetings {
 		if s.owners[mID] == key {
-			list = append(list, m)
+			list = append(list, cloneMeeting(m))
 		}
 	}
 
@@ -86,16 +103,19 @@ func (s *MemoryMeetingService) Get(ctx context.Context, id identity.Identity, me
 	if !ok || s.owners[meetingID] != ownerKey(id) {
 		return domain.Meeting{}, notFound()
 	}
-	return m, nil
+	return cloneMeeting(m), nil
 }
 
 func (s *MemoryMeetingService) Create(ctx context.Context, id identity.Identity, upload Upload) (domain.Meeting, error) {
-	if upload.Body != nil {
-		_, _ = io.Copy(io.Discard, upload.Body)
-	}
+	user := s.getOrCreateUser(id)
+	meetingID := uuid.New()
+	fileID := uuid.New()
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	storageKey := buildStorageKey(user.ID, meetingID, fileID, upload.Filename)
+	checksum, writtenSize, err := s.saveFile(ctx, storageKey, upload)
+	if err != nil {
+		return domain.Meeting{}, err
+	}
 
 	title := upload.Title
 	if title == "" {
@@ -109,7 +129,8 @@ func (s *MemoryMeetingService) Create(ctx context.Context, id identity.Identity,
 
 	now := time.Now().UTC()
 	m := domain.Meeting{
-		ID:         uuid.New(),
+		ID:         meetingID,
+		OwnerID:    user.ID,
 		Title:      title,
 		Status:     "ready",
 		Summary:    "Краткое содержание встречи «" + title + "» (сгенерировано заглушкой).",
@@ -117,30 +138,56 @@ func (s *MemoryMeetingService) Create(ctx context.Context, id identity.Identity,
 		CreatedAt:  now,
 		Files: []domain.MeetingFile{
 			{
-				ID:               uuid.New(),
+				ID:               fileID,
+				MeetingID:        meetingID,
 				Position:         pos,
 				OriginalFileName: upload.Filename,
-				Checksum:         upload.Checksum,
-				SizeBytes:        upload.Size,
+				ContentType:      upload.ContentType,
+				SizeBytes:        writtenSize,
+				Checksum:         checksum,
+				StorageKey:       storageKey,
+				CreatedAt:        now,
 			},
 		},
 	}
 
+	s.mu.Lock()
 	s.meetings[m.ID] = m
 	s.owners[m.ID] = ownerKey(id)
-	return m, nil
+	res := cloneMeeting(m)
+	s.mu.Unlock()
+
+	return res, nil
 }
 
 func (s *MemoryMeetingService) Add(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, error) {
-	if upload.Body != nil {
-		_, _ = io.Copy(io.Discard, upload.Body)
+	user := s.getOrCreateUser(id)
+
+	s.mu.RLock()
+	m, ok := s.meetings[meetingID]
+	if !ok || s.owners[meetingID] != ownerKey(id) {
+		s.mu.RUnlock()
+		return domain.Meeting{}, notFound()
+	}
+	if err := validateUploadConstraints(m.Files, upload.Checksum, upload.Part); err != nil {
+		s.mu.RUnlock()
+		return domain.Meeting{}, err
+	}
+	s.mu.RUnlock()
+
+	fileID := uuid.New()
+	storageKey := buildStorageKey(user.ID, meetingID, fileID, upload.Filename)
+	checksum, writtenSize, err := s.saveFile(ctx, storageKey, upload)
+	if err != nil {
+		return domain.Meeting{}, err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	m, ok := s.meetings[meetingID]
+	m, ok = s.meetings[meetingID]
 	if !ok || s.owners[meetingID] != ownerKey(id) {
+		_ = s.deleteFromStore(ctx, storageKey)
 		return domain.Meeting{}, notFound()
 	}
 
@@ -149,24 +196,24 @@ func (s *MemoryMeetingService) Add(ctx context.Context, id identity.Identity, me
 		pos = len(m.Files)
 	}
 
-	for _, f := range m.Files {
-		if upload.Checksum != "" && f.Checksum == upload.Checksum {
-			return domain.Meeting{}, &Fault{Code: "duplicate_file", Message: "file already exists"}
-		}
-		if f.Position == pos {
-			return domain.Meeting{}, &Fault{Code: "position_taken", Message: "position is already taken"}
-		}
+	if err := validateUploadConstraints(m.Files, checksum, pos); err != nil {
+		_ = s.deleteFromStore(ctx, storageKey)
+		return domain.Meeting{}, err
 	}
 
-	m.Files = append(m.Files, domain.MeetingFile{
-		ID:               uuid.New(),
+	m.Files = append(slices.Clone(m.Files), domain.MeetingFile{
+		ID:               fileID,
+		MeetingID:        meetingID,
 		Position:         pos,
 		OriginalFileName: upload.Filename,
-		Checksum:         upload.Checksum,
-		SizeBytes:        upload.Size,
+		ContentType:      upload.ContentType,
+		SizeBytes:        writtenSize,
+		Checksum:         checksum,
+		StorageKey:       storageKey,
+		CreatedAt:        time.Now().UTC(),
 	})
 	s.meetings[meetingID] = m
-	return m, nil
+	return cloneMeeting(m), nil
 }
 
 func (s *MemoryMeetingService) Retry(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error {
@@ -185,14 +232,20 @@ func (s *MemoryMeetingService) Retry(ctx context.Context, id identity.Identity, 
 
 func (s *MemoryMeetingService) Delete(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if _, ok := s.meetings[meetingID]; !ok || s.owners[meetingID] != ownerKey(id) {
+	m, ok := s.meetings[meetingID]
+	if !ok || s.owners[meetingID] != ownerKey(id) {
+		s.mu.Unlock()
 		return notFound()
 	}
 
+	files := slices.Clone(m.Files)
 	delete(s.meetings, meetingID)
 	delete(s.owners, meetingID)
+	s.mu.Unlock()
+
+	for _, f := range files {
+		_ = s.deleteFromStore(ctx, f.StorageKey)
+	}
 	return nil
 }
 
@@ -212,7 +265,7 @@ func (s *MemoryMeetingService) Find(ctx context.Context, id identity.Identity, q
 			strings.Contains(strings.ToLower(m.Title), q) ||
 			strings.Contains(strings.ToLower(m.Summary), q) ||
 			strings.Contains(strings.ToLower(m.Transcript), q) {
-			found = append(found, m)
+			found = append(found, cloneMeeting(m))
 		}
 	}
 
@@ -220,4 +273,75 @@ func (s *MemoryMeetingService) Find(ctx context.Context, id identity.Identity, q
 		found = found[:limit]
 	}
 	return found, nil
+}
+
+func buildStorageKey(userID, meetingID, fileID uuid.UUID, filename string) string {
+	ext := filepath.Ext(filename)
+	return fmt.Sprintf("%s/%s/%s%s", userID.String(), meetingID.String(), fileID.String(), ext)
+}
+
+func validateUploadConstraints(existing []domain.MeetingFile, checksum string, pos int) error {
+	for _, f := range existing {
+		if checksum != "" && strings.EqualFold(f.Checksum, checksum) {
+			return &Fault{Code: "duplicate_file", Message: "file already exists"}
+		}
+		if pos != -1 && f.Position == pos {
+			return &Fault{Code: "position_taken", Message: "position is already taken"}
+		}
+	}
+	return nil
+}
+
+func (s *MemoryMeetingService) saveFile(ctx context.Context, key string, upload Upload) (string, int64, error) {
+	body := upload.Body
+	if body == nil {
+		body = strings.NewReader("")
+	}
+
+	hasher := sha256.New()
+	cw := &countingWriter{}
+	reader := io.TeeReader(body, io.MultiWriter(hasher, cw))
+
+	if s.store != nil {
+		obj := filestore.Object{
+			Key:         key,
+			Size:        upload.Size,
+			ContentType: upload.ContentType,
+		}
+		if err := s.store.Put(ctx, obj, reader); err != nil {
+			return "", 0, fmt.Errorf("failed to store file: %w", err)
+		}
+	} else {
+		if _, err := io.Copy(io.Discard, reader); err != nil {
+			return "", 0, fmt.Errorf("failed to read file: %w", err)
+		}
+	}
+
+	calculatedSum := hex.EncodeToString(hasher.Sum(nil))
+	if upload.Checksum != "" && !strings.EqualFold(upload.Checksum, calculatedSum) {
+		_ = s.deleteFromStore(ctx, key)
+		return "", 0, &Fault{Code: "checksum_mismatch", Message: "sha256 checksum mismatch"}
+	}
+
+	size := cw.n
+	if upload.Size > 0 {
+		size = upload.Size
+	}
+	return calculatedSum, size, nil
+}
+
+func (s *MemoryMeetingService) deleteFromStore(ctx context.Context, key string) error {
+	if s.store == nil || key == "" {
+		return nil
+	}
+	return s.store.Delete(ctx, key)
+}
+
+type countingWriter struct {
+	n int64
+}
+
+func (w *countingWriter) Write(p []byte) (int, error) {
+	w.n += int64(len(p))
+	return len(p), nil
 }
