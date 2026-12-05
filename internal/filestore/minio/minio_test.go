@@ -72,7 +72,7 @@ func TestNew_AutoCreateBucket(t *testing.T) {
 			AccessKey:        "minioadmin",
 			SecretKey:        "minioadmin",
 			Bucket:           "my-bucket",
-			AutoCreateBucket: false,
+			AutoCreateBucket: true,
 		})
 
 		assert.NoError(t, err)
