@@ -5,9 +5,9 @@ import (
 	"strconv"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
+	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/KonstantinPavlov/meet-memo/internal/client"
 	"github.com/KonstantinPavlov/meet-memo/internal/domain"
-	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/google/uuid"
@@ -15,8 +15,8 @@ import (
 )
 
 type Limits struct {
-	MaxUploadBytes    int64
-	MaxChantBodyBytes int64
+	MaxUploadBytes   int64
+	MaxChatBodyBytes int64
 }
 
 const (

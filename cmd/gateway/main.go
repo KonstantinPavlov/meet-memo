@@ -82,9 +82,9 @@ func setUpProxy(c core.Container[AppResources]) core.StopFn {
 		return func() {}
 	}
 	tokens := make(map[string]string, len(cfg.Tokens))
-	for _, token := range cfg.Tokens {
+	for idx, token := range cfg.Tokens {
 		if token.Token == "" || !identity.ValidSource(token.Source) {
-			c.Stop(fmt.Errorf("%w: token %q has invalid source %q", errConfig, token.Token, token.Source))
+			c.Stop(fmt.Errorf("%w: token with index %q has invalid source %q", errConfig, idx, token.Source))
 			return func() {}
 		}
 

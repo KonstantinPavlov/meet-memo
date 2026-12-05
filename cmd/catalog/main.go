@@ -84,8 +84,8 @@ func setUpHTTPServer(c core.Container[AppResources]) core.StopFn {
 				auth,
 				log,
 				catalog.Limits{
-					MaxUploadBytes:    c.GetResources().Config.Limits.MaxChatBodySize,
-					MaxChantBodyBytes: c.GetResources().Config.Limits.MaxChatBodySize,
+					MaxUploadBytes:   c.GetResources().Config.Limits.MaxUploadBytes,
+					MaxChatBodyBytes: c.GetResources().Config.Limits.MaxChatBodySize,
 				})
 		},
 		Log:              log,

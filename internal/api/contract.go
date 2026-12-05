@@ -77,7 +77,7 @@ type ListItem struct {
 }
 
 type MeetingFile struct {
-	FileID    string `json:"meeting_id"`
+	FileID    string `json:"file_id"`
 	Position  int    `json:"position"`
 	Filename  string `json:"filename"`
 	SizeBytes int64  `json:"size_bytes"`
