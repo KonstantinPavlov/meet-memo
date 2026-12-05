@@ -1,5 +1,5 @@
 app:
-  log_level: info
+  log_level: debug
   shutdown_grace: 30s
 server:
   addr: :8080
