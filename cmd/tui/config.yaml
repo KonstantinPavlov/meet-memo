@@ -1,0 +1,6 @@
+api: "http://localhost:8080"
+base_path: "/v1"
+user_id: "Konstantin"
+timeout: "30s"
+auth:
+  token: "dev-cli-token"

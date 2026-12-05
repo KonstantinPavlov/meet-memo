@@ -1,0 +1,306 @@
+package catalog
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/KonstantinPavlov/meet-memo/internal/api"
+	"github.com/KonstantinPavlov/meet-memo/internal/auth"
+	"github.com/KonstantinPavlov/meet-memo/internal/client"
+	"github.com/KonstantinPavlov/meet-memo/internal/domain"
+	"github.com/KonstantinPavlov/meet-memo/internal/identity"
+	"github.com/KonstantinPavlov/meet-memo/internal/logger"
+	"github.com/google/uuid"
+	"github.com/labstack/echo/v5"
+)
+
+type Limits struct {
+	MaxUploadBytes   int64
+	MaxChatBodyBytes int64
+}
+
+const (
+	defaultListLimit = 20
+	maxListLimit     = 100
+)
+
+type handler struct {
+	service MeetingService
+	log     *logger.Logger
+	limits  Limits
+}
+
+func identityFrom(c *echo.Context) (identity.Identity, bool) {
+	return identity.From(c.Request().Context())
+}
+
+func intParam(c *echo.Context, name string, fallback int) (int, error) {
+	raw := c.QueryParam(name)
+	if raw == "" {
+		return fallback, nil
+	}
+	value, errr := strconv.Atoi(raw)
+	if errr != nil || value < 0 {
+		return 0, &client.Error{Status: 400, Detail: api.ErrorDetail{Code: "invalid_argument", Message: "invalud parameter " + name}}
+	}
+	return value, nil
+}
+
+func meetingIDFrom(c *echo.Context) (uuid.UUID, error) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return uuid.Nil, notFound()
+	}
+	return id, nil
+}
+
+func (h *handler) me(c *echo.Context) error {
+	identity, ok := identityFrom(c)
+	if !ok {
+		return writeError(c, auth.ErrUnautorized)
+	}
+	user, err := h.service.Me(c.Request().Context(), identity)
+	if err != nil {
+		return writeError(c, auth.ErrUnautorized)
+	}
+
+	return c.JSON(http.StatusOK, api.User{
+		UserID:      user.ID.String(),
+		Source:      user.Source,
+		ExternalID:  user.ExtrnalID,
+		DisplayName: user.DisplayName,
+		CreatedAt:   user.CreatedAt,
+	})
+}
+
+func (h *handler) list(c *echo.Context) error {
+	identity, ok := identityFrom(c)
+	if !ok {
+		return writeError(c, auth.ErrUnautorized)
+	}
+	limit, err := intParam(c, "limit", defaultListLimit)
+	if err != nil {
+		return writeError(c, err)
+	}
+	if limit > maxListLimit {
+		limit = maxListLimit
+	}
+	offset, err := intParam(c, "offset", 0)
+	if err != nil {
+		return writeError(c, err)
+	}
+	items, err := h.service.List(c.Request().Context(), identity, Page{Limit: limit, Offset: offset})
+	if err != nil {
+		return writeError(c, err)
+	}
+
+	out := make([]api.ListItem, 0, len(items))
+	for _, item := range items {
+		out = append(out, api.ListItem{
+			MeetingID: item.ID.String(),
+			Title:     item.Title,
+			Status:    item.Status,
+			Summary:   item.Summary,
+			CreatedAt: item.CreatedAt,
+		})
+	}
+	return c.JSON(http.StatusOK, api.ListResponse{Items: out})
+}
+
+func (h *handler) getMeeting(c *echo.Context) (*domain.Meeting, error) {
+	identity, ok := identityFrom(c)
+	if !ok {
+		return nil, auth.ErrUnautorized
+	}
+	meetingID, err := meetingIDFrom(c)
+	if err != nil {
+		return nil, err
+	}
+	meeting, err := h.service.Get(c.Request().Context(), identity, meetingID)
+	if err != nil {
+		return nil, err
+	}
+	return &meeting, nil
+}
+
+func (h *handler) get(c *echo.Context) error {
+	meeting, err := h.getMeeting(c)
+	if err != nil {
+		return writeError(c, err)
+	}
+
+	files := make([]api.MeetingFile, 0, len(meeting.Files))
+	for _, file := range meeting.Files {
+		files = append(files,
+			api.MeetingFile{
+				FileID:    file.ID.String(),
+				Position:  file.Position,
+				Filename:  file.OriginalFileName,
+				SizeBytes: file.SizeBytes,
+			})
+	}
+	return c.JSON(http.StatusOK, api.MeetingCard{
+		MeetingID: meeting.ID.String(),
+		Title:     meeting.Title,
+		Status:    meeting.Status,
+		CreatedAt: meeting.CreatedAt,
+		Files:     files,
+		Summary:   &meeting.Summary,
+	})
+}
+
+func (h *handler) status(c *echo.Context) error {
+	meeting, err := h.getMeeting(c)
+	if err != nil {
+		return writeError(c, err)
+	}
+	return c.JSON(http.StatusOK, api.StatusView{
+		MeetingID: meeting.ID.String(),
+		Status:    meeting.Status,
+		CreatedAt: meeting.CreatedAt,
+	})
+}
+
+func (h *handler) transcript(c *echo.Context) error {
+	meeting, err := h.getMeeting(c)
+	if err != nil {
+		return writeError(c, err)
+	}
+
+	return c.JSON(http.StatusOK, api.TextResponse{
+		MeetingID: meeting.ID.String(),
+		Text:      meeting.Transcript,
+	})
+}
+
+func (h *handler) summary(c *echo.Context) error {
+	meeting, err := h.getMeeting(c)
+	if err != nil {
+		return writeError(c, err)
+	}
+	return c.JSON(http.StatusOK, api.TextResponse{
+		MeetingID: meeting.ID.String(),
+		Text:      meeting.Summary,
+	})
+}
+
+func (h *handler) create(c *echo.Context) error {
+	identity, ok := identityFrom(c)
+	if !ok {
+		return writeError(c, auth.ErrUnautorized)
+	}
+	r := c.Request()
+	r.Body = http.MaxBytesReader(c.Response(), r.Body, h.limits.MaxUploadBytes)
+
+	upload, err := createUpload(r, h.limits.MaxUploadBytes)
+	if err != nil {
+		return writeError(c, err)
+	}
+	meeting, err := h.service.Create(c.Request().Context(), identity, upload)
+	if err != nil {
+		return writeError(c, err)
+	}
+
+	resp := api.CreatedResponse{
+		MeetingID: meeting.ID.String(),
+		Status:    meeting.Status,
+	}
+	if len(meeting.Files) > 0 {
+		resp.FileID = meeting.Files[0].ID.String()
+		resp.Position = meeting.Files[0].Position
+	}
+	return c.JSON(http.StatusCreated, resp)
+}
+
+func (h *handler) add(c *echo.Context) error {
+	identity, ok := identityFrom(c)
+	if !ok {
+		return writeError(c, auth.ErrUnautorized)
+	}
+	r := c.Request()
+	r.Body = http.MaxBytesReader(c.Response(), r.Body, h.limits.MaxUploadBytes)
+
+	upload, err := createUpload(r, h.limits.MaxUploadBytes)
+	if err != nil {
+		return writeError(c, err)
+	}
+	meetingID, err := meetingIDFrom(c)
+	if err != nil {
+		return err
+	}
+	meeting, err := h.service.Add(c.Request().Context(), identity, meetingID, upload)
+	if err != nil {
+		return writeError(c, err)
+	}
+
+	resp := api.AddFileResponse{
+		MeetingID: meeting.ID.String(),
+	}
+
+	for _, file := range meeting.Files {
+		if file.OriginalFileName == upload.Filename && file.Checksum == upload.Checksum {
+			resp.FileID = file.ID.String()
+			resp.Position = file.Position
+		}
+	}
+
+	return c.JSON(http.StatusCreated, resp)
+}
+
+func (h *handler) retry(c *echo.Context) error {
+	identity, ok := identityFrom(c)
+	if !ok {
+		return writeError(c, auth.ErrUnautorized)
+	}
+	meetingID, err := meetingIDFrom(c)
+	if err != nil {
+		return err
+	}
+	err = h.service.Retry(c.Request().Context(), identity, meetingID)
+	if err != nil {
+		return writeError(c, err)
+	}
+	h.log.Info("meeting retry", "meeting_id", meetingID)
+	return c.NoContent(http.StatusAccepted)
+}
+
+func (h *handler) delete(c *echo.Context) error {
+	identity, ok := identityFrom(c)
+	if !ok {
+		return writeError(c, auth.ErrUnautorized)
+	}
+	meetingID, err := meetingIDFrom(c)
+	if err != nil {
+		return err
+	}
+	err = h.service.Delete(c.Request().Context(), identity, meetingID)
+	if err != nil {
+		return writeError(c, err)
+	}
+	h.log.Info("meeting deleted ", "meeting_id", meetingID)
+	return c.NoContent(http.StatusAccepted)
+}
+
+func (h *handler) search(c *echo.Context) error {
+	identity, ok := identityFrom(c)
+	if !ok {
+		return writeError(c, auth.ErrUnautorized)
+	}
+	query := c.QueryParam("q")
+	meetings, err := h.service.Find(c.Request().Context(), identity, query, 0)
+	if err != nil {
+		return writeError(c, err)
+	}
+
+	found := make([]api.Found, 0, len(meetings))
+	for _, meeting := range meetings {
+		found = append(found, api.Found{
+			MeetingID: meeting.ID.String(),
+			Title:     meeting.Title,
+			Status:    meeting.Status,
+			CreatedAt: meeting.CreatedAt,
+		})
+	}
+	resp := api.FindResponse{Items: found}
+	return c.JSON(http.StatusOK, resp)
+}
