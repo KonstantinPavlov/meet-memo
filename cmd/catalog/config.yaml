@@ -8,3 +8,20 @@ auth:
 limits:
   max_upload_bytes: 104857600 #100 Mb
   max_chat_body_size: 65536 #64 Kb
+storage:
+  #kind: local
+  kind: minio 
+  local_path: "./.storage"
+  s3:
+    endpoint: host.docker.internal:9000
+    access_key: minioadmin
+    secret_key: minioadmin
+    bucket: "meet-memo"
+    auto_create_bucket: true
+datasource:
+  #kind: memory # pg
+  kind: pg # pg
+  pg:
+    dsn: postgres://admin:admin123@host.docker.internal:5432/meetmemo?sslmode=disable
+    max_conns: 10
+    auto_migrate: true

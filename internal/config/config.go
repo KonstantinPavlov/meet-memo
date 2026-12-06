@@ -5,6 +5,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/KonstantinPavlov/meet-memo/internal/filestore/minio"
 	"gopkg.in/yaml.v3"
 )
 
@@ -19,6 +20,23 @@ type Server struct {
 
 type Auth struct {
 	Token string `yaml:"token"`
+}
+
+type StorageConfig struct {
+	Kind      string         `yaml:"kind"`
+	LocalPath string         `yaml:"local_path"`
+	S3Config  minio.S3Config `yaml:"s3"`
+}
+
+type DatasourceConfig struct {
+	Kind string   `yaml:"kind"`
+	Pg   PgConfig `yaml:"pg"`
+}
+
+type PgConfig struct {
+	DSN         string `yaml:"dsn"`
+	MaxConns    int    `yaml:"max_conns"`
+	AutoMigrate bool   `yaml:"auto_migrate"`
 }
 
 // Общий метод для загрузки конфигураций приложений

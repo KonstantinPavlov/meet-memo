@@ -146,7 +146,7 @@ func TestHandler_GetAndViews(t *testing.T) {
 		service: &stubService{
 			getFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) (domain.Meeting, error) {
 				if meetingID != mID {
-					return domain.Meeting{}, notFound()
+					return domain.Meeting{}, api.NotFound()
 				}
 				return domain.Meeting{
 					ID:         mID,
@@ -273,7 +273,7 @@ func TestHandler_Search(t *testing.T) {
 func TestWriteFaultHandler(t *testing.T) {
 	t.Run("conflict fault", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		writeFault(rec, &Fault{Code: "duplicate_file", Message: "exists"})
+		writeFault(rec, &api.Fault{Code: "duplicate_file", Message: "exists"})
 		assert.Equal(t, http.StatusConflict, rec.Code)
 	})
 
