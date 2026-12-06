@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/filestore"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/google/uuid"
@@ -136,7 +137,7 @@ func TestMemoryMeetingService_Create(t *testing.T) {
 			Body:     bytes.NewReader([]byte("real content")),
 		})
 
-		var fault *Fault
+		var fault *api.Fault
 		assert.ErrorAs(t, err, &fault)
 		assert.Equal(t, "checksum_mismatch", fault.Code)
 		assert.Empty(t, store.objects, "битый файл должен быть удален из хранилища")
@@ -193,7 +194,7 @@ func TestMemoryMeetingService_Add_And_Duplicates(t *testing.T) {
 			Part:     5,
 			Body:     bytes.NewReader(part1),
 		})
-		var fault *Fault
+		var fault *api.Fault
 		assert.ErrorAs(t, err, &fault)
 		assert.Equal(t, "duplicate_file", fault.Code)
 		assert.Len(t, store.objects, 2, "дубликат не должен остаться в хранилище")
@@ -205,7 +206,7 @@ func TestMemoryMeetingService_Add_And_Duplicates(t *testing.T) {
 			Part:     0, // позиция 0 уже занята
 			Body:     bytes.NewReader([]byte("unique third audio")),
 		})
-		var fault *Fault
+		var fault *api.Fault
 		assert.ErrorAs(t, err, &fault)
 		assert.Equal(t, "position_taken", fault.Code)
 		assert.Len(t, store.objects, 2)

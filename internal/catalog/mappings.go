@@ -15,7 +15,7 @@ import (
 
 func writeFault(w http.ResponseWriter, err error) {
 	var (
-		fault    *Fault
+		fault    *api.Fault
 		apiErr   *client.Error
 		tooLarge *http.MaxBytesError
 	)

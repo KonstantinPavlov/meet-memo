@@ -27,14 +27,14 @@ func TestWriteFault(t *testing.T) {
 	}{
 		{
 			name:           "catalog Fault not_found",
-			err:            &Fault{Code: "not_found", Message: "meeting not found"},
+			err:            &api.Fault{Code: "not_found", Message: "meeting not found"},
 			expectedStatus: http.StatusNotFound,
 			expectedCode:   "not_found",
 			expectedMsg:    "meeting not found",
 		},
 		{
 			name:           "catalog Fault conflict",
-			err:            &Fault{Code: "duplicate_file", Message: "file already exists"},
+			err:            &api.Fault{Code: "duplicate_file", Message: "file already exists"},
 			expectedStatus: http.StatusConflict,
 			expectedCode:   "duplicate_file",
 			expectedMsg:    "file already exists",
@@ -101,7 +101,7 @@ func TestWriteError(t *testing.T) {
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
 
-	err := writeError(c, notFound())
+	err := writeError(c, api.NotFound())
 	assert.NoError(t, err)
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 

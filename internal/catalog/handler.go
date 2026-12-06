@@ -49,7 +49,7 @@ func intParam(c *echo.Context, name string, fallback int) (int, error) {
 func meetingIDFrom(c *echo.Context) (uuid.UUID, error) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		return uuid.Nil, notFound()
+		return uuid.Nil, api.NotFound()
 	}
 	return id, nil
 }

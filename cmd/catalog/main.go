@@ -21,15 +21,18 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/filestore/minio"
 	"github.com/KonstantinPavlov/meet-memo/internal/http_server"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
+	"github.com/KonstantinPavlov/meet-memo/internal/pg"
+	"github.com/KonstantinPavlov/meet-memo/migrations"
 	"github.com/labstack/echo/v5"
 )
 
 type AppConfig struct {
-	App     config.App           `yaml:"app"`
-	Server  config.Server        `yaml:"server"`
-	Auth    config.Auth          `yaml:"auth"`
-	Limits  Limits               `yaml:"limits"`
-	Storage config.StorageConfig `yaml:"storage"`
+	App        config.App              `yaml:"app"`
+	Server     config.Server           `yaml:"server"`
+	Auth       config.Auth             `yaml:"auth"`
+	Limits     Limits                  `yaml:"limits"`
+	Storage    config.StorageConfig    `yaml:"storage"`
+	Datasource config.DatasourceConfig `yaml:"datasource"`
 }
 
 type Limits struct {
@@ -84,15 +87,45 @@ func setUpStorage(c core.Container[AppResources]) core.StopFn {
 			return func() {}
 		}
 		c.GetResources().Store = store
+		return func() {}
 	}
-	c.Stop(fmt.Errorf("%w: Failed to create storage with kind %q", errConfig, storageCfg.Kind))
+	c.Stop(fmt.Errorf("%w: failed to create storage with kind %q", errConfig, storageCfg.Kind))
 	return func() {}
 
 }
 
 func setUpService(c core.Container[AppResources]) core.StopFn {
-	service := catalog.NewMemoryMeetingService(c.GetResources().Store)
-	c.GetResources().Service = service
+	datasourceCfg := c.GetResources().Config.Datasource
+	if datasourceCfg.Kind == "memory" {
+		service := catalog.NewMemoryMeetingService(c.GetResources().Store)
+		c.GetResources().Service = service
+		return func() {}
+	}
+	log := c.GetResources().Logger
+	if datasourceCfg.Kind == "pg" {
+		pgClient := pg.New(datasourceCfg.Pg, log)
+		err := pgClient.Start(c.GetContext())
+		if err != nil {
+			c.Stop(fmt.Errorf("%w: %w", errConfig, err))
+			return func() {}
+		}
+		if datasourceCfg.Pg.AutoMigrate {
+			err = pgClient.Migrate(c.GetContext(), migrations.FS)
+			if err != nil {
+				c.Stop(fmt.Errorf("%w: %w", errConfig, err))
+				return func() {}
+			}
+		}
+		service := catalog.NewPgMeetingService(c.GetResources().Store, pgClient, log)
+		c.GetResources().Service = service
+		return func() {
+			err := pgClient.Stop(c.GetContext())
+			if err != nil {
+				log.Warn("pg client dont stop gracefully", "err", err)
+			}
+		}
+	}
+	c.Stop(fmt.Errorf("%w: failed to create datasource with kind %q", errConfig, datasourceCfg.Kind))
 	return func() {}
 }
 

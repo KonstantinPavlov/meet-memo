@@ -1,4 +1,4 @@
-package catalog
+package api
 
 type Fault struct {
 	Code    string
@@ -21,6 +21,10 @@ func (f *Fault) Status() int {
 	}
 }
 
-func notFound() *Fault {
+func NotFound() *Fault {
 	return &Fault{Code: "not_found", Message: "meeting not found"}
+}
+
+func Conflict(code, message string, details map[string]any) *Fault {
+	return &Fault{Code: code, Message: message, Details: details}
 }

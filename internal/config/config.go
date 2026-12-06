@@ -28,6 +28,17 @@ type StorageConfig struct {
 	S3Config  minio.S3Config `yaml:"s3"`
 }
 
+type DatasourceConfig struct {
+	Kind string   `yaml:"kind"`
+	Pg   PgConfig `yaml:"pg"`
+}
+
+type PgConfig struct {
+	DSN         string `yaml:"dsn"`
+	MaxConns    int    `yaml:"max_conns"`
+	AutoMigrate bool   `yaml:"auto_migrate"`
+}
+
 // Общий метод для загрузки конфигураций приложений
 func Load(path string, cfg any) error {
 	f, err := os.Open(path)
