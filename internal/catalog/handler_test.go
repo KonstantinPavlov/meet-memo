@@ -307,7 +307,7 @@ func TestHandler_add(t *testing.T) {
 	}
 
 	t.Run("returns id of just added file without client checksum", func(t *testing.T) {
-		c, rec := newAuthContext(e, http.MethodPost, "/meetings"+mID.String()+"/files", []byte("audio"), true)
+		c, rec := newAuthContext(e, http.MethodPost, "/meetings/"+mID.String()+"/files", []byte("audio"), true)
 		c.SetPathValues(echo.PathValues{{Name: "id", Value: mID.String()}})
 		c.Request().Header.Set("Content-Type", "audio/mpeg")
 		c.Request().Header.Set(api.HeaderFilename, "part2.mp3")

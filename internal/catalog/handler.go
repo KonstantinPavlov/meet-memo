@@ -247,14 +247,6 @@ func (h *handler) add(c *echo.Context) error {
 		resp.FileID = added.ID.String()
 		resp.Position = added.Position
 	}
-
-	for _, file := range meeting.Files {
-		if file.OriginalFileName == upload.Filename && file.Checksum == upload.Checksum {
-			resp.FileID = file.ID.String()
-			resp.Position = file.Position
-		}
-	}
-
 	return c.JSON(http.StatusCreated, resp)
 }
 
