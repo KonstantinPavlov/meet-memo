@@ -14,6 +14,7 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/filestore"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
+	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 )
@@ -24,6 +25,7 @@ type memoryFileStore struct {
 	meta      map[string]filestore.Object
 	deleted   []string
 	failOnPut error
+	failOnDelete error
 }
 
 func newMemoryFileStore() *memoryFileStore {
@@ -61,6 +63,9 @@ func (s *memoryFileStore) Open(_ context.Context, key string) (io.ReadCloser, er
 func (s *memoryFileStore) Delete(_ context.Context, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.failOnDelete != nil{
+		return s.failOnDelete
+	}
 	delete(s.objects, key)
 	delete(s.meta, key)
 	s.deleted = append(s.deleted, key)
@@ -74,7 +79,7 @@ func sha256Hex(data []byte) string {
 
 func TestMemoryMeetingService_Me(t *testing.T) {
 	ctx := context.Background()
-	svc := NewMemoryMeetingService(newMemoryFileStore())
+	svc := NewMemoryMeetingService(newMemoryFileStore(), logger.New())
 	id := identity.Identity{Source: "telegram", ExternalID: "12345"}
 
 	u1, err := svc.Me(ctx, id)
@@ -95,7 +100,7 @@ func TestMemoryMeetingService_Create(t *testing.T) {
 
 	t.Run("creates meeting and stores file with calculated sha256", func(t *testing.T) {
 		store := newMemoryFileStore()
-		svc := NewMemoryMeetingService(store)
+		svc := NewMemoryMeetingService(store, logger.New())
 
 		payload := []byte("audio stream bytes")
 		m, err := svc.Create(ctx, id, Upload{
@@ -129,7 +134,7 @@ func TestMemoryMeetingService_Create(t *testing.T) {
 
 	t.Run("fails and cleans up store on checksum mismatch", func(t *testing.T) {
 		store := newMemoryFileStore()
-		svc := NewMemoryMeetingService(store)
+		svc := NewMemoryMeetingService(store, logger.New())
 
 		_, err := svc.Create(ctx, id, Upload{
 			Filename: "bad.mp3",
@@ -147,7 +152,7 @@ func TestMemoryMeetingService_Create(t *testing.T) {
 	t.Run("propagates storage error", func(t *testing.T) {
 		store := newMemoryFileStore()
 		store.failOnPut = errors.New("disk full")
-		svc := NewMemoryMeetingService(store)
+		svc := NewMemoryMeetingService(store, logger.New())
 
 		_, err := svc.Create(ctx, id, Upload{
 			Filename: "call.mp3",
@@ -161,7 +166,7 @@ func TestMemoryMeetingService_Create(t *testing.T) {
 func TestMemoryMeetingService_Add_And_Duplicates(t *testing.T) {
 	ctx := context.Background()
 	store := newMemoryFileStore()
-	svc := NewMemoryMeetingService(store)
+	svc := NewMemoryMeetingService(store, logger.New())
 	id := identity.Identity{Source: "tg", ExternalID: "user-1"}
 
 	part1 := []byte("part one audio")
@@ -216,7 +221,7 @@ func TestMemoryMeetingService_Add_And_Duplicates(t *testing.T) {
 func TestMemoryMeetingService_Delete(t *testing.T) {
 	ctx := context.Background()
 	store := newMemoryFileStore()
-	svc := NewMemoryMeetingService(store)
+	svc := NewMemoryMeetingService(store, logger.New())
 	owner := identity.Identity{Source: "tg", ExternalID: "owner"}
 	stranger := identity.Identity{Source: "tg", ExternalID: "stranger"}
 
@@ -251,7 +256,7 @@ func TestMemoryMeetingService_Delete(t *testing.T) {
 
 func TestMemoryMeetingService_ListAndFind(t *testing.T) {
 	ctx := context.Background()
-	svc := NewMemoryMeetingService(newMemoryFileStore())
+	svc := NewMemoryMeetingService(newMemoryFileStore(), logger.New())
 	id := identity.Identity{Source: "tg", ExternalID: "user-1"}
 
 	_, err := svc.Create(ctx, id, Upload{Title: "Архитектура БД", Filename: "1.mp3", Body: bytes.NewReader([]byte("a"))})
@@ -271,7 +276,7 @@ func TestMemoryMeetingService_ListAndFind(t *testing.T) {
 
 func TestMemoryMeetingService_FilesSliceIsolation(t *testing.T) {
 	ctx := context.Background()
-	svc := NewMemoryMeetingService(newMemoryFileStore())
+	svc := NewMemoryMeetingService(newMemoryFileStore(), logger.New())
 	id := identity.Identity{Source: "tg", ExternalID: "user-1"}
 
 	created, err := svc.Create(ctx, id, Upload{

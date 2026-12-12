@@ -96,12 +96,12 @@ func setUpStorage(c core.Container[AppResources]) core.StopFn {
 
 func setUpService(c core.Container[AppResources]) core.StopFn {
 	datasourceCfg := c.GetResources().Config.Datasource
+	log := c.GetResources().Logger
 	if datasourceCfg.Kind == "memory" {
-		service := catalog.NewMemoryMeetingService(c.GetResources().Store)
+		service := catalog.NewMemoryMeetingService(c.GetResources().Store, log)
 		c.GetResources().Service = service
 		return func() {}
 	}
-	log := c.GetResources().Logger
 	if datasourceCfg.Kind == "pg" {
 		pgClient := pg.New(datasourceCfg.Pg, log)
 		err := pgClient.Start(c.GetContext())

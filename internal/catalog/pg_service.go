@@ -19,6 +19,7 @@ type PgMeetingService struct {
 	store        filestore.Store
 	usersRepo    *pg.UsersRepo
 	meetingsRepo *pg.MeetingsRepo
+	log          *logger.Logger
 	maxAttempts  int
 }
 
@@ -32,11 +33,10 @@ func NewPgMeetingService(
 		store:        store,
 		usersRepo:    pg.NewUsersRepo(client, log),
 		meetingsRepo: pg.NewMeetingsRepo(client, log),
+		log:          log,
 		maxAttempts:  defaultMaxAttempts,
 	}
 }
-
-
 
 func (s *PgMeetingService) Me(ctx context.Context, id identity.Identity) (domain.User, error) {
 	return s.usersRepo.Ensure(ctx, id)
@@ -143,7 +143,7 @@ func (s *PgMeetingService) Create(ctx context.Context, id identity.Identity, upl
 
 	meeting, err := s.meetingsRepo.Create(ctx, newMeeting)
 	if err != nil {
-		_ = deleteFileFromStore(ctx, s.store, storageKey)
+		compensateDelete(ctx, s.store, s.log, storageKey)
 		return domain.Meeting{}, err
 	}
 
@@ -184,7 +184,7 @@ func (s *PgMeetingService) Add(ctx context.Context, id identity.Identity, meetin
 	}
 
 	if _, err := s.meetingsRepo.AddFile(ctx, user.ID, meetingID, newFile); err != nil {
-		_ = deleteFileFromStore(ctx, s.store, storageKey)
+		compensateDelete(ctx, s.store, s.log, storageKey)
 		return domain.Meeting{}, err
 	}
 
@@ -211,7 +211,7 @@ func (s *PgMeetingService) Delete(ctx context.Context, id identity.Identity, mee
 	}
 
 	for _, key := range keys {
-		_ = deleteFileFromStore(ctx, s.store, key)
+		compensateDelete(ctx, s.store, s.log, key)
 	}
 	return nil
 }

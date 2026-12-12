@@ -12,20 +12,23 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/domain"
 	"github.com/KonstantinPavlov/meet-memo/internal/filestore"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
+	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/google/uuid"
 )
 
 type MemoryMeetingService struct {
 	mu       sync.RWMutex
 	store    filestore.Store
+	log      *logger.Logger
 	users    map[string]domain.User
 	meetings map[uuid.UUID]domain.Meeting
 	owners   map[uuid.UUID]string
 }
 
-func NewMemoryMeetingService(store filestore.Store) *MemoryMeetingService {
+func NewMemoryMeetingService(store filestore.Store, log *logger.Logger) *MemoryMeetingService {
 	return &MemoryMeetingService{
 		store:    store,
+		log:      log,
 		users:    make(map[string]domain.User),
 		meetings: make(map[uuid.UUID]domain.Meeting),
 		owners:   make(map[uuid.UUID]string),
@@ -181,7 +184,7 @@ func (s *MemoryMeetingService) Add(ctx context.Context, id identity.Identity, me
 
 	m, ok = s.meetings[meetingID]
 	if !ok || s.owners[meetingID] != ownerKey(id) {
-		_ = deleteFileFromStore(ctx, s.store, storageKey)
+		compensateDelete(ctx, s.store, s.log, storageKey)
 		return domain.Meeting{}, api.NotFound()
 	}
 
@@ -191,7 +194,7 @@ func (s *MemoryMeetingService) Add(ctx context.Context, id identity.Identity, me
 	}
 
 	if err := validateUploadConstraints(m.Files, checksum, pos); err != nil {
-		_ = deleteFileFromStore(ctx, s.store, storageKey)
+		compensateDelete(ctx, s.store, s.log, storageKey)
 		return domain.Meeting{}, err
 	}
 
@@ -238,7 +241,7 @@ func (s *MemoryMeetingService) Delete(ctx context.Context, id identity.Identity,
 	s.mu.Unlock()
 
 	for _, f := range files {
-		_ = deleteFileFromStore(ctx, s.store, f.StorageKey)
+		compensateDelete(ctx, s.store, s.log, f.StorageKey)
 	}
 	return nil
 }

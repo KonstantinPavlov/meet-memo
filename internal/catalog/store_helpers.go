@@ -12,6 +12,7 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/domain"
 	"github.com/KonstantinPavlov/meet-memo/internal/filestore"
+	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/google/uuid"
 )
 
@@ -83,4 +84,11 @@ func deleteFileFromStore(ctx context.Context, store filestore.Store, key string)
 		return nil
 	}
 	return store.Delete(ctx, key)
+}
+
+func compensateDelete(ctx context.Context, store filestore.Store, l *logger.Logger, key string) {
+	dctx := context.WithoutCancel(ctx)
+	if err := deleteFileFromStore(dctx, store, key); err != nil {
+		l.Warn("failed to delete file from store", "storage_key", key, "err", err)
+	}
 }

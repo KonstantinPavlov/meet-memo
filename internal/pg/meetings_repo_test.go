@@ -216,6 +216,9 @@ func TestMeetingsRepo_Delete(t *testing.T) {
 				return &mockRow{values: []any{jobID, string(domain.StatusCompleted)}}
 			},
 			queryFn: func(sql string, args ...any) (pgx.Rows, error) {
+				assert.Equal(t, selectStorageKeysSQL, sql)
+				assert.Len(t, args, 1)
+				assert.Equal(t, meetingID, args[0])
 				return &mockRows{data: [][]any{{"f1.ogg"}, {"f2.ogg"}}}, nil
 			},
 			execFn: func(sql string, args ...any) (pgconn.CommandTag, error) {
@@ -322,5 +325,154 @@ func TestMeetingsRepo_ReadMethods(t *testing.T) {
 		foundItems, err := repo.Find(ctx, ownerID, "Встреча", 5)
 		assert.NoError(t, err)
 		assert.Len(t, foundItems, 1)
+	})
+
+	t.Run("recovers when ErrCommitOutcomeUnkwnown and meeting exists", func(t *testing.T) {
+		fileID := uuid.New()
+		client := &mockPgClient{
+			txErr: ErrCommitOutcomeUnkwnown,
+			queryRowFn: func(sql string, args ...any) pgx.Row {
+				switch sql {
+				case existMeetingSQL:
+					return &mockRow{values: []any{true}}
+				case getMeetingSQL:
+					return &mockRow{values: []any{meetingID, ownerID, "Синк", now}}
+				default:
+					return &mockRow{err: pgx.ErrNoRows}
+				}
+			},
+			queryFn: func(sql string, args ...any) (pgx.Rows, error) {
+				return &mockRows{
+					data: [][]any{
+						{fileID, 0, "audio.ogg", "audio/ogg", int64(1024), "hash", "key.ogg", now},
+					},
+				}, nil
+			},
+		}
+
+		repo := NewMeetingsRepo(client, logger.New())
+		m, err := repo.Create(ctx, domain.NewMeeting{ID: meetingID, OwnerID: ownerID, Title: "Синк"})
+
+		assert.NoError(t, err)
+		assert.Equal(t, meetingID, m.ID)
+		assert.Len(t, m.Files, 1)
+	})
+
+	t.Run("returns ErrCommitOutcomeUnkwnown when meeting was not committed", func(t *testing.T) {
+		client := &mockPgClient{
+			txErr: ErrCommitOutcomeUnkwnown,
+			queryRowFn: func(sql string, args ...any) pgx.Row {
+				if sql == existMeetingSQL {
+					return &mockRow{values: []any{false}}
+				}
+				return &mockRow{err: pgx.ErrNoRows}
+			},
+		}
+
+		repo := NewMeetingsRepo(client, logger.New())
+		_, err := repo.Create(ctx, domain.NewMeeting{ID: meetingID, OwnerID: ownerID})
+
+		assert.ErrorIs(t, err, ErrCommitOutcomeUnkwnown)
+	})
+
+	t.Run("recovers when ErrCommitOutcomeUnkwnown and file exists", func(t *testing.T) {
+		newFileID := uuid.New()
+		client := &mockPgClient{
+			txErr: ErrCommitOutcomeUnkwnown,
+			queryRowFn: func(sql string, args ...any) pgx.Row {
+				if sql == fileByIDSQL {
+					return &mockRow{values: []any{newFileID, 1, "part2.ogg", "audio/ogg", int64(512), "sum", "key2", now}}
+				}
+				return &mockRow{err: pgx.ErrNoRows}
+			},
+		}
+
+		repo := NewMeetingsRepo(client, logger.New())
+		_, err := repo.AddFile(ctx, ownerID, meetingID, domain.NewFile{ID: newFileID, Position: 1})
+
+		assert.NoError(t, err)
+	})
+
+	t.Run("returns ErrCommitOutcomeUnkwnown when file was not saved", func(t *testing.T) {
+		newFileID := uuid.New()
+		client := &mockPgClient{
+			txErr: ErrCommitOutcomeUnkwnown,
+			queryRowFn: func(sql string, args ...any) pgx.Row {
+				return &mockRow{err: pgx.ErrNoRows}
+			},
+		}
+
+		repo := NewMeetingsRepo(client, logger.New())
+		_, err := repo.AddFile(ctx, ownerID, meetingID, domain.NewFile{ID: newFileID})
+
+		assert.ErrorIs(t, err, ErrCommitOutcomeUnkwnown)
+	})
+
+	t.Run("recovers when ErrCommitOutcomeUnkwnown and job status is no longer failed", func(t *testing.T) {
+		client := &mockPgClient{
+			txErr: ErrCommitOutcomeUnkwnown,
+			queryRowFn: func(sql string, args ...any) pgx.Row {
+				if sql == jobStatusSQL {
+					return &mockRow{values: []any{string(domain.StatusCreated)}}
+				}
+				return &mockRow{err: pgx.ErrNoRows}
+			},
+		}
+
+		repo := NewMeetingsRepo(client, logger.New())
+		err := repo.Retry(ctx, ownerID, meetingID)
+
+		assert.NoError(t, err)
+	})
+
+	t.Run("returns ErrCommitOutcomeUnkwnown when job status is still failed", func(t *testing.T) {
+		client := &mockPgClient{
+			txErr: ErrCommitOutcomeUnkwnown,
+			queryRowFn: func(sql string, args ...any) pgx.Row {
+				if sql == jobStatusSQL {
+					return &mockRow{values: []any{string(domain.StatusFailed)}}
+				}
+				return &mockRow{err: pgx.ErrNoRows}
+			},
+		}
+
+		repo := NewMeetingsRepo(client, logger.New())
+		err := repo.Retry(ctx, ownerID, meetingID)
+
+		assert.ErrorIs(t, err, ErrCommitOutcomeUnkwnown)
+	})
+
+	t.Run("recovers when ErrCommitOutcomeUnkwnown and meeting no longer exists", func(t *testing.T) {
+		client := &mockPgClient{
+			txErr: ErrCommitOutcomeUnkwnown,
+			queryRowFn: func(sql string, args ...any) pgx.Row {
+				if sql == existMeetingSQL {
+					return &mockRow{values: []any{false}}
+				}
+				return &mockRow{err: pgx.ErrNoRows}
+			},
+		}
+
+		repo := NewMeetingsRepo(client, logger.New())
+		_, err := repo.Delete(ctx, ownerID, meetingID)
+
+		assert.NoError(t, err)
+	})
+
+	t.Run("returns ErrCommitOutcomeUnkwnown when meeting still exists", func(t *testing.T) {
+		client := &mockPgClient{
+			txErr: ErrCommitOutcomeUnkwnown,
+			queryRowFn: func(sql string, args ...any) pgx.Row {
+				if sql == existMeetingSQL {
+					return &mockRow{values: []any{true}}
+				}
+				return &mockRow{err: pgx.ErrNoRows}
+			},
+		}
+
+		repo := NewMeetingsRepo(client, logger.New())
+		_, err := repo.Delete(ctx, ownerID, meetingID)
+
+		assert.ErrorIs(t, err, ErrCommitOutcomeUnkwnown)
 	})
 }

@@ -192,3 +192,9 @@ func (c *Client) WithTx(ctx context.Context, fn func(pgx.Tx) error) error {
 			return tx.Commit(ctx)
 		})
 }
+
+var ErrCommitOutcomeUnkwnown = errors.New("pg: commit outcome unknown")
+
+func IsComiintOutcomeUnknown(err error) bool {
+	return errors.Is(err, ErrCommitOutcomeUnkwnown)
+}

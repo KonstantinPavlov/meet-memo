@@ -58,6 +58,16 @@ const (
 	selectStorageKeysSQL = `SELECT storage_key FROM meet_memo.meeting_files WHERE meeting_id = $1`
 
 	deleteMeetingSQL = `DELETE FROM meet_memo.meetings WHERE id = $1 AND owner_id = $2`
+
+	existMeetingSQL = `SELECT EXISTS (SELECT 1 FROM meet_memo.meetings WHERE id = $1 AND onwer_id = $2)`
+
+	fileByIDSQL = `
+		SELECT id, position, original_filename, content_type, size_bytes, 
+			checksum_sha256, storage_key, created_at
+		FROM meet_memo.meeting_files 
+		WHERE id = $1 AND meeting_id = $2`
+
+	jobStatusSQL = `SELECT status FROM meet_memo.processing_jobs WHERE meeting_id = $1`
 )
 
 func (r *MeetingsRepo) Create(ctx context.Context, new domain.NewMeeting) (domain.Meeting, error) {
@@ -79,6 +89,17 @@ func (r *MeetingsRepo) Create(ctx context.Context, new domain.NewMeeting) (domai
 		}
 		return InsertJobEvent(ctx, tx, jobID, "", string(domain.StatusCreated), "job created")
 	})
+	if IsComiintOutcomeUnknown(err) {
+		commited, checkErr := r.existMeeting(ctx, new.OwnerID, new.ID)
+		if checkErr != nil {
+			return domain.Meeting{}, checkErr
+		}
+		if commited {
+			r.log.Info("meeting create: commit aanswer lost, transaction appplied", "meeting_id", new.ID)
+			return r.Get(ctx, new.OwnerID, new.ID)
+		}
+		return domain.Meeting{}, err
+	}
 	if err != nil {
 		return domain.Meeting{}, err
 	}
@@ -120,6 +141,13 @@ func (r *MeetingsRepo) AddFile(ctx context.Context, ownerID, meetingID uuid.UUID
 		}
 		return resetProcessing(ctx, tx, jobID, meetingID, status, "new file added")
 	})
+	if IsComiintOutcomeUnknown(err) {
+		if _, checkErr := r.fileByID(ctx, meetingID, f.ID); checkErr == nil {
+			r.log.Info("add file: commit answer lost, transaction applied", "meeting_id", meetingID, "file_id", f.ID)
+			return file, nil
+		}
+		return domain.MeetingFile{}, err
+	}
 	if err != nil {
 		return domain.MeetingFile{}, err
 	}
@@ -127,7 +155,7 @@ func (r *MeetingsRepo) AddFile(ctx context.Context, ownerID, meetingID uuid.UUID
 }
 
 func (r *MeetingsRepo) Retry(ctx context.Context, ownerID, meetingID uuid.UUID) error {
-	return r.client.WithTx(ctx, func(tx pgx.Tx) error {
+	err := r.client.WithTx(ctx, func(tx pgx.Tx) error {
 		jobID, status, err := lockMeeting(ctx, tx, ownerID, meetingID)
 		if err != nil {
 			return err
@@ -137,6 +165,15 @@ func (r *MeetingsRepo) Retry(ctx context.Context, ownerID, meetingID uuid.UUID) 
 		}
 		return resetProcessing(ctx, tx, jobID, meetingID, status, "manual retry")
 	})
+	if IsComiintOutcomeUnknown(err) {
+		status, checkErr := r.jobStatus(ctx, meetingID)
+		if checkErr == nil && status != string(domain.StatusFailed) {
+			r.log.Info("retry: commit answer lost, transaction applied", "meeting_id", meetingID)
+			return nil
+		}
+		return err
+	}
+	return err
 }
 
 func (r *MeetingsRepo) Delete(ctx context.Context, ownerID, meetingID uuid.UUID) ([]string, error) {
@@ -145,7 +182,7 @@ func (r *MeetingsRepo) Delete(ctx context.Context, ownerID, meetingID uuid.UUID)
 		if _, _, err := lockMeeting(ctx, tx, ownerID, meetingID); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, selectStorageKeysSQL, meetingID, ownerID)
+		rows, err := tx.Query(ctx, selectStorageKeysSQL, meetingID)
 		if err != nil {
 			return fmt.Errorf("select storage keys: %w", err)
 		}
@@ -170,6 +207,17 @@ func (r *MeetingsRepo) Delete(ctx context.Context, ownerID, meetingID uuid.UUID)
 		}
 		return nil
 	})
+	if IsComiintOutcomeUnknown(err) {
+		commited, checkErr := r.existMeeting(ctx, ownerID, meetingID)
+		if checkErr != nil {
+			return nil, checkErr
+		}
+		if !commited {
+			r.log.Info("meeting delete: commit answer lost, transaction applied", "meeting_id", meetingID)
+			return keys, nil
+		}
+		return nil, err
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -221,4 +269,34 @@ func resetProcessing(ctx context.Context, tx pgx.Tx, jobID, meetingID uuid.UUID,
 		return fmt.Errorf("delete summaries : %w", err)
 	}
 	return InsertJobEvent(ctx, tx, jobID, from, string(domain.StatusCreated), reason)
+}
+
+func (r *MeetingsRepo) existMeeting(ctx context.Context, ownerID uuid.UUID, meetingID uuid.UUID) (bool, error) {
+	var exists bool
+	err := r.client.QueryRow(ctx, existMeetingSQL, meetingID, ownerID).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("check meeting exists: %w", err)
+	}
+	return exists, nil
+}
+
+func (r *MeetingsRepo) fileByID(ctx context.Context, meetingID uuid.UUID, fileID uuid.UUID) (domain.MeetingFile, error) {
+	var file domain.MeetingFile
+	err := r.client.QueryRow(ctx, fileByIDSQL, fileID, meetingID).
+		Scan(&file.ID, &file.Position, &file.OriginalFileName, &file.ContentType,
+			&file.SizeBytes, &file.Checksum, &file.StorageKey, &file.CreatedAt)
+	if err != nil {
+		return domain.MeetingFile{}, fmt.Errorf("check file exists: %w", err)
+	}
+	file.MeetingID = meetingID
+	return file, nil
+}
+
+func (r *MeetingsRepo) jobStatus(ctx context.Context, meetingID uuid.UUID) (string, error) {
+	var status string
+	err := r.client.QueryRow(ctx, jobStatusSQL, meetingID).Scan(&status)
+	if err != nil {
+		return "", fmt.Errorf("check job status: %w", err)
+	}
+	return status, nil
 }

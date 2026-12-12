@@ -25,6 +25,9 @@ jobs:
     - name: Build project
       run: go build -v ./...
 
+    - name: Run vet
+      run: go vet ./...
+      
     - name: Run tests for internal packages
       run: go test -v ./internal/...
 
