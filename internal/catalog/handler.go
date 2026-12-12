@@ -236,6 +236,17 @@ func (h *handler) add(c *echo.Context) error {
 	resp := api.AddFileResponse{
 		MeetingID: meeting.ID.String(),
 	}
+	var added *domain.MeetingFile
+	for i := range meeting.Files {
+		file := meeting.Files[i]
+		if added == nil || file.CreatedAt.After(added.CreatedAt) {
+			added = &file
+		}
+	}
+	if added != nil {
+		resp.FileID = added.ID.String()
+		resp.Position = added.Position
+	}
 
 	for _, file := range meeting.Files {
 		if file.OriginalFileName == upload.Filename && file.Checksum == upload.Checksum {

@@ -283,3 +283,41 @@ func TestWriteFaultHandler(t *testing.T) {
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
 	})
 }
+
+func TestHandler_add(t *testing.T) {
+	e := echo.New()
+	mID := uuid.New()
+	oldFileID := uuid.New()
+	newFileID := uuid.New()
+	now := time.Now().UTC()
+
+	h := handler{
+		limits: Limits{MaxUploadBytes: 1024},
+		service: &stubService{
+			addFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, error) {
+				return domain.Meeting{
+					ID: mID,
+					Files: []domain.MeetingFile{
+						{ID: oldFileID, Position: 0, CreatedAt: now.Add(-time.Hour)},
+						{ID: newFileID, Position: 1, CreatedAt: now},
+					},
+				}, nil
+			},
+		},
+	}
+
+	t.Run("returns id of just added file without client checksum", func(t *testing.T) {
+		c, rec := newAuthContext(e, http.MethodPost, "/meetings"+mID.String()+"/files", []byte("audio"), true)
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: mID.String()}})
+		c.Request().Header.Set("Content-Type", "audio/mpeg")
+		c.Request().Header.Set(api.HeaderFilename, "part2.mp3")
+
+		assert.NoError(t, h.add(c))
+		assert.Equal(t, http.StatusCreated, rec.Code)
+
+		var resp api.AddFileResponse
+		assert.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, newFileID.String(), resp.FileID)
+		assert.Equal(t, 1, resp.Position)
+	})
+}

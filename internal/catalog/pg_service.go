@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
@@ -89,15 +90,26 @@ func (s *PgMeetingService) Get(ctx context.Context, id identity.Identity, meetin
 
 	if statusView, err := s.meetingsRepo.Status(ctx, user.ID, meetingID); err == nil {
 		meeting.Status = statusView.Status
+	} else if !isNotFound(err) {
+		return domain.Meeting{}, err
 	}
 	if summaryResp, err := s.meetingsRepo.Summary(ctx, user.ID, meetingID); err == nil {
 		meeting.Summary = summaryResp.Text
+	} else if !isNotFound(err) {
+		return domain.Meeting{}, err
 	}
 	if transcriptResp, err := s.meetingsRepo.Transcript(ctx, user.ID, meetingID); err == nil {
 		meeting.Transcript = transcriptResp.Text
+	} else if !isNotFound(err) {
+		return domain.Meeting{}, err
 	}
 
 	return meeting, nil
+}
+
+func isNotFound(err error) bool {
+	var fault *api.Fault
+	return errors.As(err, &fault) && fault.Code == "not_found"
 }
 
 func (s *PgMeetingService) Create(ctx context.Context, id identity.Identity, upload Upload) (domain.Meeting, error) {
