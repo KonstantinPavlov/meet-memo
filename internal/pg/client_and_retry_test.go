@@ -71,6 +71,7 @@ type mockPgClient struct {
 	queryFn    func(sql string, args ...any) (pgx.Rows, error)
 	execFn     func(sql string, args ...any) (pgconn.CommandTag, error)
 	txErr      error
+	commitErr  error
 	committed  bool
 	rolledBack bool
 }
@@ -112,7 +113,7 @@ func (m *mockPgClient) WithTx(ctx context.Context, fn func(pgx.Tx) error) error 
 		_ = tx.Rollback(ctx)
 		return err
 	}
-	return tx.Commit(ctx)
+	return wrapCommitErr(tx, tx.Commit(ctx))
 }
 
 type mockTx struct {
@@ -120,8 +121,15 @@ type mockTx struct {
 	client *mockPgClient
 }
 
+func (t *mockTx) Conn() *pgx.Conn {
+	return nil
+}
+
 func (t *mockTx) Commit(_ context.Context) error {
 	t.client.committed = true
+	if t.client.commitErr != nil {
+		return errors.New("commmit failed: connection lost")
+	}
 	return nil
 }
 
