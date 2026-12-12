@@ -60,7 +60,7 @@ const (
 		UPDATE meet_memo.processing_jobs
 		SET status = 'failed',
 			last_error_code = 'lease_expired',
-			last_error_test = 'lease_expired',
+			last_error_text = 'lease_expired',
 			completed_at = now(),
 			locked_by = NULL,
 			locked_until = NULL,

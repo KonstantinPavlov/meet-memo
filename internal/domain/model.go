@@ -19,6 +19,8 @@ type Meeting struct {
 	OwnerID    uuid.UUID
 	Title      string
 	Status     string
+	ErrorCode  string
+	ErrorText  string
 	Files      []MeetingFile
 	Summary    string
 	Transcript string
@@ -54,5 +56,3 @@ type NewFile struct {
 	Checksum         string
 	StorageKey       string
 }
-
-
