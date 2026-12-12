@@ -10,6 +10,7 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/domain"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/google/uuid"
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
@@ -165,6 +166,36 @@ func TestMeetingsRepo_AddFile(t *testing.T) {
 		assert.Equal(t, 3, f.Position)
 		assert.True(t, client.committed)
 		assert.Len(t, execCalls, 4) // resetJobSQL, deleteTranscriptionSQL, deleteSummariesSQL, jobEventSQL
+	})
+
+	t.Run("reurns position taken when concurrent insert wins the positions", func(t *testing.T) {
+		client := &mockPgClient{
+			queryRowFn: func(sql string, args ...any) pgx.Row {
+				switch sql {
+				case lockMeetingSQL:
+					return &mockRow{values: []any{jobID, string(domain.StatusCreated)}}
+				case findChecksumSQL:
+					return &mockRow{err: pgx.ErrNoRows}
+				case insertFileSQL:
+					return &mockRow{err: &pgconn.PgError{
+						Code:           pgerrcode.UniqueViolation,
+						ConstraintName: "meeting_files_meeting_position_key",
+					}}
+				default:
+					return &mockRow{err: pgx.ErrNoRows}
+				}
+			},
+		}
+		repo := NewMeetingsRepo(client, logger.New())
+		_, err := repo.AddFile(ctx, ownerID, meetingID, domain.NewFile{
+			ID:       uuid.New(),
+			Position: 2,
+			Checksum: "checksum",
+		})
+		var fault *api.Fault
+		assert.ErrorAs(t, err, &fault)
+		assert.Equal(t, "position_taken", fault.Code)
+		assert.Equal(t, 409, fault.Status())
 	})
 }
 

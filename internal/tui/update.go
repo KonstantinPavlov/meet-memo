@@ -162,10 +162,7 @@ func (m Model) handleModalKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if id == "" {
 				return m, nil
 			}
-			nextPart := 1
-			if m.selectedCard != nil {
-				nextPart = len(m.selectedCard.Files) + 1
-			}
+			nextPart := -1
 			m.loading = true
 			m.statusLine = fmt.Sprintf("Uploading file part #%d...", nextPart)
 			return m, tea.Batch(m.spinner.Tick, cmdAddFile(m.client, id, path, nextPart))

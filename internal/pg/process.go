@@ -8,7 +8,9 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/domain"
 	"github.com/google/uuid"
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const (
@@ -137,6 +139,9 @@ func (r *MeetingsRepo) AddFile(ctx context.Context, ownerID, meetingID uuid.UUID
 
 		file, err = insertFile(ctx, tx, meetingID, f)
 		if err != nil {
+			if isPositionConflict(err) {
+				return api.Conflict("position_taken", "position is already taken", nil)
+			}
 			return err
 		}
 		return resetProcessing(ctx, tx, jobID, meetingID, status, "new file added")
@@ -241,6 +246,13 @@ func insertFile(ctx context.Context, tx pgx.Tx, meetingID uuid.UUID, f domain.Ne
 		return domain.MeetingFile{}, err
 	}
 	return file, err
+}
+
+func isPositionConflict(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) &&
+		pgErr.Code == pgerrcode.UniqueViolation &&
+		pgErr.ConstraintName == "meeting_files_meeting_position_key"
 }
 
 func lockMeeting(ctx context.Context, tx pgx.Tx, ownerID, meetingID uuid.UUID) (uuid.UUID, string, error) {
