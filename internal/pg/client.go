@@ -189,12 +189,22 @@ func (c *Client) WithTx(ctx context.Context, fn func(pgx.Tx) error) error {
 				return err
 
 			}
-			return tx.Commit(ctx)
+			return wrapCommitErr(tx, tx.Commit(ctx))
 		})
 }
 
-var ErrCommitOutcomeUnkwnown = errors.New("pg: commit outcome unknown")
+var ErrCommitOutcomeUnknown = errors.New("pg: commit outcome unknown")
 
-func IsComiintOutcomeUnknown(err error) bool {
-	return errors.Is(err, ErrCommitOutcomeUnkwnown)
+func IsCommitOutcomeUnknown(err error) bool {
+	return errors.Is(err, ErrCommitOutcomeUnknown)
+}
+
+func wrapCommitErr(tx pgx.Tx, err error) error {
+	if err == nil {
+		return nil
+	}
+	if tx != nil && tx.Conn() != nil && tx.Conn().PgConn().TxStatus() == 'I' {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrCommitOutcomeUnknown, err)
 }

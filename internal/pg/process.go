@@ -59,7 +59,7 @@ const (
 
 	deleteMeetingSQL = `DELETE FROM meet_memo.meetings WHERE id = $1 AND owner_id = $2`
 
-	existMeetingSQL = `SELECT EXISTS (SELECT 1 FROM meet_memo.meetings WHERE id = $1 AND onwer_id = $2)`
+	existMeetingSQL = `SELECT EXISTS (SELECT 1 FROM meet_memo.meetings WHERE id = $1 AND owner_id = $2)`
 
 	fileByIDSQL = `
 		SELECT id, position, original_filename, content_type, size_bytes, 
@@ -89,7 +89,7 @@ func (r *MeetingsRepo) Create(ctx context.Context, new domain.NewMeeting) (domai
 		}
 		return InsertJobEvent(ctx, tx, jobID, "", string(domain.StatusCreated), "job created")
 	})
-	if IsComiintOutcomeUnknown(err) {
+	if IsCommitOutcomeUnknown(err) {
 		commited, checkErr := r.existMeeting(ctx, new.OwnerID, new.ID)
 		if checkErr != nil {
 			return domain.Meeting{}, checkErr
@@ -141,7 +141,7 @@ func (r *MeetingsRepo) AddFile(ctx context.Context, ownerID, meetingID uuid.UUID
 		}
 		return resetProcessing(ctx, tx, jobID, meetingID, status, "new file added")
 	})
-	if IsComiintOutcomeUnknown(err) {
+	if IsCommitOutcomeUnknown(err) {
 		if _, checkErr := r.fileByID(ctx, meetingID, f.ID); checkErr == nil {
 			r.log.Info("add file: commit answer lost, transaction applied", "meeting_id", meetingID, "file_id", f.ID)
 			return file, nil
@@ -165,7 +165,7 @@ func (r *MeetingsRepo) Retry(ctx context.Context, ownerID, meetingID uuid.UUID) 
 		}
 		return resetProcessing(ctx, tx, jobID, meetingID, status, "manual retry")
 	})
-	if IsComiintOutcomeUnknown(err) {
+	if IsCommitOutcomeUnknown(err) {
 		status, checkErr := r.jobStatus(ctx, meetingID)
 		if checkErr == nil && status != string(domain.StatusFailed) {
 			r.log.Info("retry: commit answer lost, transaction applied", "meeting_id", meetingID)
@@ -207,7 +207,7 @@ func (r *MeetingsRepo) Delete(ctx context.Context, ownerID, meetingID uuid.UUID)
 		}
 		return nil
 	})
-	if IsComiintOutcomeUnknown(err) {
+	if IsCommitOutcomeUnknown(err) {
 		commited, checkErr := r.existMeeting(ctx, ownerID, meetingID)
 		if checkErr != nil {
 			return nil, checkErr

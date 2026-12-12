@@ -330,9 +330,15 @@ func TestMeetingsRepo_ReadMethods(t *testing.T) {
 	t.Run("recovers when ErrCommitOutcomeUnkwnown and meeting exists", func(t *testing.T) {
 		fileID := uuid.New()
 		client := &mockPgClient{
-			txErr: ErrCommitOutcomeUnkwnown,
+			txErr: ErrCommitOutcomeUnknown,
 			queryRowFn: func(sql string, args ...any) pgx.Row {
 				switch sql {
+				case createMeetingSQL:
+					return &mockRow{values: []any{meetingID, ownerID, "Синк", now}}
+				case insertFileSQL:
+					return &mockRow{values: []any{fileID, 0, now}}
+				case insertJobSQL:
+					return &mockRow{values: []any{uuid.New()}}
 				case existMeetingSQL:
 					return &mockRow{values: []any{true}}
 				case getMeetingSQL:
@@ -360,30 +366,44 @@ func TestMeetingsRepo_ReadMethods(t *testing.T) {
 
 	t.Run("returns ErrCommitOutcomeUnkwnown when meeting was not committed", func(t *testing.T) {
 		client := &mockPgClient{
-			txErr: ErrCommitOutcomeUnkwnown,
+			txErr: ErrCommitOutcomeUnknown,
 			queryRowFn: func(sql string, args ...any) pgx.Row {
-				if sql == existMeetingSQL {
+				switch sql {
+				case createMeetingSQL:
+					return &mockRow{values: []any{meetingID, ownerID, "Синк", now}}
+				case insertFileSQL:
+					return &mockRow{values: []any{uuid.New(), 0, now}}
+				case insertJobSQL:
+					return &mockRow{values: []any{uuid.New()}}
+				case existMeetingSQL:
 					return &mockRow{values: []any{false}}
+				default:
+					return &mockRow{err: pgx.ErrNoRows}
 				}
-				return &mockRow{err: pgx.ErrNoRows}
 			},
 		}
 
 		repo := NewMeetingsRepo(client, logger.New())
 		_, err := repo.Create(ctx, domain.NewMeeting{ID: meetingID, OwnerID: ownerID})
 
-		assert.ErrorIs(t, err, ErrCommitOutcomeUnkwnown)
+		assert.ErrorIs(t, err, ErrCommitOutcomeUnknown)
 	})
 
 	t.Run("recovers when ErrCommitOutcomeUnkwnown and file exists", func(t *testing.T) {
 		newFileID := uuid.New()
 		client := &mockPgClient{
-			txErr: ErrCommitOutcomeUnkwnown,
+			txErr: ErrCommitOutcomeUnknown,
 			queryRowFn: func(sql string, args ...any) pgx.Row {
-				if sql == fileByIDSQL {
+				switch sql {
+				case lockMeetingSQL:
+					return &mockRow{values: []any{uuid.New(), string(domain.StatusCompleted)}}
+				case insertFileSQL:
+					return &mockRow{values: []any{newFileID, 1, now}}
+				case fileByIDSQL:
 					return &mockRow{values: []any{newFileID, 1, "part2.ogg", "audio/ogg", int64(512), "sum", "key2", now}}
+				default:
+					return &mockRow{err: pgx.ErrNoRows}
 				}
-				return &mockRow{err: pgx.ErrNoRows}
 			},
 		}
 
@@ -396,26 +416,37 @@ func TestMeetingsRepo_ReadMethods(t *testing.T) {
 	t.Run("returns ErrCommitOutcomeUnkwnown when file was not saved", func(t *testing.T) {
 		newFileID := uuid.New()
 		client := &mockPgClient{
-			txErr: ErrCommitOutcomeUnkwnown,
+			txErr: ErrCommitOutcomeUnknown,
 			queryRowFn: func(sql string, args ...any) pgx.Row {
-				return &mockRow{err: pgx.ErrNoRows}
+				switch sql {
+				case lockMeetingSQL:
+					return &mockRow{values: []any{uuid.New(), string(domain.StatusCompleted)}}
+				case insertFileSQL:
+					return &mockRow{values: []any{newFileID, 1, now}}
+				default:
+					return &mockRow{err: pgx.ErrNoRows}
+				}
 			},
 		}
 
 		repo := NewMeetingsRepo(client, logger.New())
 		_, err := repo.AddFile(ctx, ownerID, meetingID, domain.NewFile{ID: newFileID})
 
-		assert.ErrorIs(t, err, ErrCommitOutcomeUnkwnown)
+		assert.ErrorIs(t, err, ErrCommitOutcomeUnknown)
 	})
 
 	t.Run("recovers when ErrCommitOutcomeUnkwnown and job status is no longer failed", func(t *testing.T) {
 		client := &mockPgClient{
-			txErr: ErrCommitOutcomeUnkwnown,
+			txErr: ErrCommitOutcomeUnknown,
 			queryRowFn: func(sql string, args ...any) pgx.Row {
-				if sql == jobStatusSQL {
+				switch sql {
+				case lockMeetingSQL:
+					return &mockRow{values: []any{uuid.New(), string(domain.StatusCompleted)}}
+				case jobStatusSQL:
 					return &mockRow{values: []any{string(domain.StatusCreated)}}
+				default:
+					return &mockRow{err: pgx.ErrNoRows}
 				}
-				return &mockRow{err: pgx.ErrNoRows}
 			},
 		}
 
@@ -427,29 +458,37 @@ func TestMeetingsRepo_ReadMethods(t *testing.T) {
 
 	t.Run("returns ErrCommitOutcomeUnkwnown when job status is still failed", func(t *testing.T) {
 		client := &mockPgClient{
-			txErr: ErrCommitOutcomeUnkwnown,
+			txErr: ErrCommitOutcomeUnknown,
 			queryRowFn: func(sql string, args ...any) pgx.Row {
-				if sql == jobStatusSQL {
+				switch sql {
+				case lockMeetingSQL:
+					return &mockRow{values: []any{uuid.New(), string(domain.StatusFailed)}}
+				case jobStatusSQL:
 					return &mockRow{values: []any{string(domain.StatusFailed)}}
+				default:
+					return &mockRow{err: pgx.ErrNoRows}
 				}
-				return &mockRow{err: pgx.ErrNoRows}
 			},
 		}
 
 		repo := NewMeetingsRepo(client, logger.New())
 		err := repo.Retry(ctx, ownerID, meetingID)
 
-		assert.ErrorIs(t, err, ErrCommitOutcomeUnkwnown)
+		assert.ErrorIs(t, err, ErrCommitOutcomeUnknown)
 	})
 
 	t.Run("recovers when ErrCommitOutcomeUnkwnown and meeting no longer exists", func(t *testing.T) {
 		client := &mockPgClient{
-			txErr: ErrCommitOutcomeUnkwnown,
+			txErr: ErrCommitOutcomeUnknown,
 			queryRowFn: func(sql string, args ...any) pgx.Row {
-				if sql == existMeetingSQL {
+				switch sql {
+				case lockMeetingSQL:
+					return &mockRow{values: []any{uuid.New(), string(domain.StatusFailed)}}
+				case existMeetingSQL:
 					return &mockRow{values: []any{false}}
+				default:
+					return &mockRow{err: pgx.ErrNoRows}
 				}
-				return &mockRow{err: pgx.ErrNoRows}
 			},
 		}
 
@@ -461,18 +500,22 @@ func TestMeetingsRepo_ReadMethods(t *testing.T) {
 
 	t.Run("returns ErrCommitOutcomeUnkwnown when meeting still exists", func(t *testing.T) {
 		client := &mockPgClient{
-			txErr: ErrCommitOutcomeUnkwnown,
+			txErr: ErrCommitOutcomeUnknown,
 			queryRowFn: func(sql string, args ...any) pgx.Row {
-				if sql == existMeetingSQL {
+				switch sql {
+				case lockMeetingSQL:
+					return &mockRow{values: []any{uuid.New(), string(domain.StatusFailed)}}
+				case existMeetingSQL:
 					return &mockRow{values: []any{true}}
+				default:
+					return &mockRow{err: pgx.ErrNoRows}
 				}
-				return &mockRow{err: pgx.ErrNoRows}
 			},
 		}
 
 		repo := NewMeetingsRepo(client, logger.New())
 		_, err := repo.Delete(ctx, ownerID, meetingID)
 
-		assert.ErrorIs(t, err, ErrCommitOutcomeUnkwnown)
+		assert.ErrorIs(t, err, ErrCommitOutcomeUnknown)
 	})
 }
