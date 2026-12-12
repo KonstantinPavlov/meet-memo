@@ -39,6 +39,12 @@ type PgConfig struct {
 	AutoMigrate bool   `yaml:"auto_migrate"`
 }
 
+type Provider struct {
+	Kind    string   `yaml:"kind"`
+	Timeout Duration `yaml:"timeout"`
+	Delay   Duration `yaml:"delay"`
+}
+
 // Общий метод для загрузки конфигураций приложений
 func Load(path string, cfg any) error {
 	f, err := os.Open(path)

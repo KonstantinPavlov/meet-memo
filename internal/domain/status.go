@@ -5,7 +5,7 @@ type Status string
 const (
 	StatusCreated     Status = "created"
 	StatusProcessing  Status = "processing"
-	StatusTranscribed Status = "trasncribed"
+	StatusTranscribed Status = "transcribed"
 	StatusSummarized  Status = "summarized"
 	StatusCompleted   Status = "completed"
 	StatusFailed      Status = "failed"

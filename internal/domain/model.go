@@ -54,3 +54,5 @@ type NewFile struct {
 	Checksum         string
 	StorageKey       string
 }
+
+

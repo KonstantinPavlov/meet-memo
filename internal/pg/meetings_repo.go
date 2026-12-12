@@ -59,6 +59,11 @@ const (
 		JOIN meet_memo.meetings m ON m.id = s.meeting_id 
 		WHERE s.meeting_id = $1 AND m.owner_id = $2`
 
+	transcribedFileIDsSQL = `
+		SELECT file_id 
+		FROM meet_memo.transcriptions 
+		WHERE meeting_id = $1`
+
 	recentSQL = `
 		SELECT m.id, m.title, m.created_at, j.status, left(coalesce(s.text, ''), 400)
 		FROM meet_memo.meetings m
@@ -207,6 +212,28 @@ func (r *MeetingsRepo) Summary(ctx context.Context, ownerID, meetingID uuid.UUID
 		return api.TextResponse{}, fmt.Errorf("get summary: %w", err)
 	}
 	return resp, nil
+}
+
+func (r *MeetingsRepo) TranscribedFileIDs(ctx context.Context, meetingID uuid.UUID) (map[uuid.UUID]struct{}, error) {
+	return retryRead(ctx, r.log, func(ctx context.Context) (map[uuid.UUID]struct{}, error) {
+		rows, err := r.client.Query(ctx, transcribedFileIDsSQL, meetingID)
+		if err != nil {
+			return nil, fmt.Errorf("transcribed file ids: %w", err)
+		}
+		defer rows.Close()
+		ids := make(map[uuid.UUID]struct{})
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				return nil, fmt.Errorf("scan transcribed file ids: %w", err)
+			}
+			ids[id] = struct{}{}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("iterate transcribed file ids: %w", err)
+		}
+		return ids, nil
+	})
 }
 
 func (r *MeetingsRepo) Recent(ctx context.Context, ownerID uuid.UUID, statuses []domain.Status, limit int) ([]api.Found, error) {
