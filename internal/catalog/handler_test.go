@@ -272,7 +272,7 @@ func TestHandler_Search(t *testing.T) {
 		service: &stubService{
 			findFn: func(ctx context.Context, id identity.Identity, query string, limit int) ([]domain.Meeting, error) {
 				assert.Equal(t, "budget", query)
-				return []domain.Meeting{{ID: mID, Title: "Q4 Budget", Status: "ready"}}, nil
+				return []domain.Meeting{{ID: mID, Title: "Q4 Budget", Status: "ready", Summary: "...budget 20206..."}}, nil
 			},
 		},
 	}
@@ -285,6 +285,7 @@ func TestHandler_Search(t *testing.T) {
 	assert.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	assert.Len(t, resp.Items, 1)
 	assert.Equal(t, "Q4 Budget", resp.Items[0].Title)
+	assert.Equal(t, "...budget 20206...", resp.Items[0].Snippet)
 }
 
 func TestWriteFaultHandler(t *testing.T) {

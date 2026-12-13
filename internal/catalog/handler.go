@@ -155,12 +155,12 @@ func (h *handler) status(c *echo.Context) error {
 		return writeError(c, err)
 	}
 	return c.JSON(http.StatusOK, api.StatusView{
-		MeetingID: meeting.ID.String(),
-		Status:    meeting.Status,
-		CreatedAt: meeting.CreatedAt,
+		MeetingID:       meeting.ID.String(),
+		Status:          meeting.Status,
+		CreatedAt:       meeting.CreatedAt,
 		StatusChangedAt: meeting.StatusChangedAt,
-		ErrorCode: meeting.ErrorCode,
-		ErrorText: meeting.ErrorText,
+		ErrorCode:       meeting.ErrorCode,
+		ErrorText:       meeting.ErrorText,
 	})
 }
 
@@ -305,6 +305,7 @@ func (h *handler) search(c *echo.Context) error {
 			Title:     meeting.Title,
 			Status:    meeting.Status,
 			CreatedAt: meeting.CreatedAt,
+			Snippet:   meeting.Summary,
 		})
 	}
 	resp := api.FindResponse{Items: found}
