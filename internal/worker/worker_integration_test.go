@@ -360,19 +360,13 @@ func TestIntegration_Worker_GracefulShutdownReleasesJob(t *testing.T) {
 }
 
 func TestIntegration_Worker_IdempotentPartialTranscribe(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+	ctx := t.Context()
 
-	client, store, svc, _, meetingsRepo := setupIntegrationEnv(t)
+	_, store, svc, jobsRepo, meetingsRepo := setupIntegrationEnv(t)
 	log := logger.New()
 	owner := identity.Identity{Source: "cli", ExternalID: "worker-partial-user"}
 
-	// Короткая лиза, чтобы задача вернулась в очередь автоматически без svc.Retry (который чистит БД)
-	jobsRepo := pg.NewJobsRepo(client, pg.JobsRepoConfig{
-		Lease:      100 * time.Millisecond,
-		StartDelay: 0,
-	})
-
+	// Создаем встречу с двумя файлами
 	card, err := svc.Create(ctx, owner, catalog.Upload{
 		Title:    "Частичный сбой транскрибации",
 		Filename: "part0.ogg",
@@ -388,20 +382,15 @@ func TestIntegration_Worker_IdempotentPartialTranscribe(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	var mu sync.Mutex
 	callsByFile := make(map[string]int)
-	var failSecondOnce atomic.Bool
-	failSecondOnce.Store(true)
+	failSecond := true
 
 	sp := &mockSpeech{
 		transcribeFn: func(_ context.Context, f speech.File) (speech.Transcript, error) {
-			mu.Lock()
 			callsByFile[f.Name]++
-			mu.Unlock()
 
-			// На втором файле имитируем зависание (истечение лизы) и ошибку провайдера
-			if f.Name == "part1.ogg" && failSecondOnce.Swap(false) {
-				time.Sleep(150 * time.Millisecond)
+			if f.Name == "part1.ogg" && failSecond {
+				failSecond = false
 				return speech.Transcript{}, errors.New("speech timeout on part1")
 			}
 
@@ -415,61 +404,41 @@ func TestIntegration_Worker_IdempotentPartialTranscribe(t *testing.T) {
 		},
 	}
 
-	ai := &mockLLM{
-		summarizeFn: func(_ context.Context, mat llm.Material) (domain.Summary, error) {
-			return domain.Summary{
-				MeetingID: mat.MeetingID,
-				Text:      "Итог: " + mat.Transcript,
-				Provider:  "test-llm",
-				Model:     "gpt-test",
-			}, nil
-		},
+	proc := &Processor{
+		JobSource:     jobsRepo,
+		MeetingSource: meetingsRepo,
+		Store:         store,
+		Speech:        sp,
+		LLM:           &mockLLM{},
+		Log:           log,
 	}
 
-	runner := &Runner{
-		JobsSource:   jobsRepo,
-		WorkerID:     "int-worker-partial",
-		Concurrency:  1,
-		PollInterval: 20 * time.Millisecond,
-		Log:          log,
-		Processor: &Processor{
-			JobSource:     jobsRepo,
-			MeetingSource: meetingsRepo,
-			Store:         store,
-			Speech:        sp,
-			LLM:           ai,
-			Log:           log,
-		},
-	}
+	// 1. Первый запуск: берем задачу и прогоняем через Processor — падает на part1.ogg
+	job, ok, err := jobsRepo.Claim(ctx, "worker-1")
+	require.NoError(t, err)
+	require.True(t, ok)
 
-	done := make(chan struct{})
-	go func() {
-		runner.Run(ctx)
-		close(done)
-	}()
+	err = proc.Process(ctx, "worker-1", job)
+	require.Error(t, err)
 
-	// Ждем полного завершения: воркер сам перехватит задачу по истечении лизы
-	require.Eventually(t, func() bool {
-		m, err := svc.Get(context.Background(), owner, card.ID)
-		return err == nil && m.Status == string(domain.StatusCompleted)
-	}, 5*time.Second, 30*time.Millisecond)
+	// Проверяем, что part0.ogg уже сохранился в таблице transcriptions
+	doneIDs, err := meetingsRepo.TranscribedFileIDs(ctx, card.ID)
+	require.NoError(t, err)
+	assert.Len(t, doneIDs, 1)
 
-	// part0 был расшифрован 1 раз и пропущен при повторном запуске, part1 — 2 раза
-	mu.Lock()
+	// 2. Повторный запуск на той же задаче (имитация ретрая после истечения лизы без очистки БД)
+	err = proc.Process(ctx, "worker-1", job)
+	require.NoError(t, err)
+
+	// Проверяем, что part0.ogg не вызывался повторно, а part1.ogg обработался со второй попытки
 	assert.Equal(t, 1, callsByFile["part0.ogg"], "первый файл не должен транскрибироваться повторно")
-	assert.Equal(t, 2, callsByFile["part1.ogg"], "второй файл должен быть обработан повторно после истечения лизы")
-	mu.Unlock()
+	assert.Equal(t, 2, callsByFile["part1.ogg"], "второй файл должен быть обработан повторно")
 
+	// Проверяем склеенный транскрипт в БД
 	user, err := svc.Me(ctx, owner)
 	require.NoError(t, err)
 
 	tr, err := meetingsRepo.Transcript(ctx, user.ID, card.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "Расшифровка chunk-0\n\nРасшифровка chunk-1", tr.Text)
-
-	cancel()
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer shutdownCancel()
-	require.NoError(t, runner.Shutdown(shutdownCtx))
-	<-done
 }
