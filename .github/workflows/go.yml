@@ -39,3 +39,40 @@ jobs:
         TOTAL_COVERAGE=$(go tool cover -func=coverage.out | grep total | grep -oE '[0-9]+(\.[0-9]+)?')
         echo "Total code coverage is: $TOTAL_COVERAGE%"    
         awk -v cov="$TOTAL_COVERAGE" -v min="60.0" 'BEGIN { if (cov < min) { print "Error: Coverage is " cov "%, which is below the required " min "%!"; exit 1 } else { print "Success: Coverage requirement met." } }'
+  
+  integration-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: admin
+          POSTGRES_PASSWORD: admin123
+          POSTGRES_DB: meetmemo
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U admin -d meetmemo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_PG_DSN: "postgres://admin:admin123@127.0.01:5432/meetmemo?sslmode=disable"
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: '1.26.x'
+
+    - name: Install dependencies
+      run: go mod download
+
+    - name: Build project
+      run: go build -v ./...
+
+    - name: Run integration tests with PorsgresSQL
+      run: go test -v -count=1 -tags=integration ./internal/...

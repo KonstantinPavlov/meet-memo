@@ -131,7 +131,7 @@ func (s *MemoryMeetingService) Create(ctx context.Context, id identity.Identity,
 		ID:         meetingID,
 		OwnerID:    user.ID,
 		Title:      title,
-		Status:     "ready",
+		Status:     string(domain.StatusCreated),
 		Summary:    "Краткое содержание встречи «" + title + "» (сгенерировано заглушкой).",
 		Transcript: "[00:00] Участник 1: Всем привет, начинаем.\n[00:15] Участник 2: Обсуждаем задачи.",
 		CreatedAt:  now,
@@ -190,7 +190,7 @@ func (s *MemoryMeetingService) Add(ctx context.Context, id identity.Identity, me
 
 	pos := upload.Part
 	if pos == -1 {
-		pos = len(m.Files)
+		pos = nextPosition(m.Files)
 	}
 
 	if err := validateUploadConstraints(m.Files, checksum, pos); err != nil {
@@ -221,8 +221,10 @@ func (s *MemoryMeetingService) Retry(ctx context.Context, id identity.Identity, 
 	if !ok || s.owners[meetingID] != ownerKey(id) {
 		return api.NotFound()
 	}
-
-	m.Status = "ready"
+	if m.Status != string(domain.StatusFailed) {
+		return api.Conflict("retry_not_allowed", "only failed meeting can be retried", nil)
+	}
+	m.Status = string(domain.StatusCreated)
 	s.meetings[meetingID] = m
 	return nil
 }

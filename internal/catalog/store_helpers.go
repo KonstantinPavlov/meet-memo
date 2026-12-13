@@ -92,3 +92,13 @@ func compensateDelete(ctx context.Context, store filestore.Store, l *logger.Logg
 		l.Warn("failed to delete file from store", "storage_key", key, "err", err)
 	}
 }
+
+func nextPosition(existing []domain.MeetingFile) int {
+	next := 0
+	for _, f := range existing {
+		if f.Position >= next {
+			next = f.Position + 1
+		}
+	}
+	return next
+}

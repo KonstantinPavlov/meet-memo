@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
+	"github.com/KonstantinPavlov/meet-memo/internal/domain"
 	"github.com/KonstantinPavlov/meet-memo/internal/filestore"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
@@ -20,11 +21,11 @@ import (
 )
 
 type memoryFileStore struct {
-	mu        sync.Mutex
-	objects   map[string][]byte
-	meta      map[string]filestore.Object
-	deleted   []string
-	failOnPut error
+	mu           sync.Mutex
+	objects      map[string][]byte
+	meta         map[string]filestore.Object
+	deleted      []string
+	failOnPut    error
 	failOnDelete error
 }
 
@@ -63,7 +64,7 @@ func (s *memoryFileStore) Open(_ context.Context, key string) (io.ReadCloser, er
 func (s *memoryFileStore) Delete(_ context.Context, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.failOnDelete != nil{
+	if s.failOnDelete != nil {
 		return s.failOnDelete
 	}
 	delete(s.objects, key)
@@ -114,7 +115,7 @@ func TestMemoryMeetingService_Create(t *testing.T) {
 		assert.NoError(t, err)
 		assert.NotEqual(t, uuid.Nil, m.ID)
 		assert.Equal(t, "Дейлик команды", m.Title)
-		assert.Equal(t, "ready", m.Status)
+		assert.Equal(t, string(domain.StatusCreated), m.Status)
 		assert.Len(t, m.Files, 1)
 
 		f := m.Files[0]
