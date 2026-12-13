@@ -16,7 +16,7 @@ func testDSN() string {
 	if dsn := os.Getenv("TEST_PG_DSN"); dsn != "" {
 		return dsn
 	}
-	return "postgres://admin:admin123@127.0.01:5432/meetmemo?sslmode=disable"
+	return "postgres://admin:admin123@127.0.0.1:5432/meetmemo?sslmode=disable"
 }
 
 func TestContractPgMeetingService(t *testing.T) {
