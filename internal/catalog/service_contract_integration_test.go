@@ -10,6 +10,7 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/KonstantinPavlov/meet-memo/internal/pg"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func testDSN() string {
@@ -22,9 +23,9 @@ func testDSN() string {
 func TestContractPgMeetingService(t *testing.T) {
 	ctx := t.Context()
 	client := pg.New(config.PgConfig{DSN: testDSN()}, logger.New())
-	assert.NoError(t, client.Start(ctx))
+	require.NoError(t, client.Start(ctx))
 	t.Cleanup(func() { _ = client.Stop(ctx) })
-	assert.NoError(t, client.Migrate(ctx, os.DirFS("../../migrations")))
+	require.NoError(t, client.Migrate(ctx, os.DirFS("../../migrations")))
 
 	runContract(t, func(t *testing.T) MeetingService {
 		return NewPgMeetingService(newMemoryFileStore(), client, logger.New())
