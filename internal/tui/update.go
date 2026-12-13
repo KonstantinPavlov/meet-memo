@@ -164,7 +164,7 @@ func (m Model) handleModalKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			nextPart := -1
 			m.loading = true
-			m.statusLine = fmt.Sprintf("Uploading file part #%d...", nextPart)
+			m.statusLine = "Uploading file ..."
 			return m, tea.Batch(m.spinner.Tick, cmdAddFile(m.client, id, path, nextPart))
 		}
 	}

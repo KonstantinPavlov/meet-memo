@@ -1,5 +1,6 @@
 ALTER TABLE meet_memo.chat_messages
     ALTER COLUMN meeting_id SET NOT NULL;
+
 ALTER TABLE meet_memo.summaries
     DROP CONSTRAINT summaries_pkey;
 

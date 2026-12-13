@@ -168,7 +168,7 @@ func TestMeetingsRepo_AddFile(t *testing.T) {
 		assert.Len(t, execCalls, 4) // resetJobSQL, deleteTranscriptionSQL, deleteSummariesSQL, jobEventSQL
 	})
 
-	t.Run("reurns position taken when concurrent insert wins the positions", func(t *testing.T) {
+	t.Run("returns position_taken when concurrent insert wins the positions", func(t *testing.T) {
 		client := &mockPgClient{
 			queryRowFn: func(sql string, args ...any) pgx.Row {
 				switch sql {
