@@ -25,7 +25,7 @@ const ensureSQL = `
 	RETURNING id, source, external_id, display_name, created_at`
 
 func (r *UsersRepo) Ensure(ctx context.Context, id identity.Identity) (domain.User, error) {
-	return retryRead(ctx, r.log, func(ctx context.Context) (domain.User, error) {
+	user, err := retryRead(ctx, r.log, func(ctx context.Context) (domain.User, error) {
 		var user domain.User
 		var displayName *string
 		err := r.client.QueryRow(ctx, ensureSQL, id.Source, id.ExternalID).
@@ -38,4 +38,9 @@ func (r *UsersRepo) Ensure(ctx context.Context, id identity.Identity) (domain.Us
 		}
 		return user, nil
 	})
+	if err != nil {
+		return domain.User{}, err
+	}
+	r.log.Info("user ensured", "user_id", user.ID, "source", user.Source, "external_id", user.ExternalID)
+	return user, nil
 }

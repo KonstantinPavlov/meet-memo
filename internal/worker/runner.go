@@ -96,6 +96,7 @@ func (r *Runner) handle(ctx context.Context, workerID string, job domain.Job) {
 	switch {
 	case err == nil:
 		r.Log.Info("stage finished", "worker", workerID, "job_id", job.ID, "meeting_id", job.MeetingID, "stage", job.Stage)
+		r.Log.Info("status changed", "worker", workerID, "job_id", job.ID, "meeting_id", job.MeetingID, "stage", job.Stage, "to", "advanced")
 	case errors.Is(err, domain.ErrLeaseLost):
 		r.Log.Warn("lease lost", "worker", workerID, "job_id", job.ID, "meeting_id", job.MeetingID, "stage", job.Stage)
 	case ctx.Err() != nil:
@@ -106,6 +107,8 @@ func (r *Runner) handle(ctx context.Context, workerID string, job domain.Job) {
 		r.Log.Info("stage failed", "worker", workerID, "job_id", job.ID, "meeting_id", job.MeetingID, "stage", job.Stage, "attempts", job.Attempts, "code", code, "err", err)
 		if failErr := r.JobsSource.Fail(ctx, job.ID, workerID, code, text); failErr != nil {
 			r.Log.Error("fail job", "worker", workerID, "job_id", job.ID, "meeting_id", job.MeetingID, "stage", job.Stage, "err", failErr)
+		} else {
+			r.Log.Error("status changed", "worker", workerID, "job_id", job.ID, "meeting_id", job.MeetingID, "stage", job.Stage, "to", "failed", "code", code)
 		}
 	}
 }

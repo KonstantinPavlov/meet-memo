@@ -14,6 +14,7 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/domain"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
+	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
@@ -231,6 +232,7 @@ func TestHandler_Create(t *testing.T) {
 
 	h := handler{
 		limits: Limits{MaxUploadBytes: 1024},
+		log: logger.New(),
 		service: &stubService{
 			createFn: func(ctx context.Context, id identity.Identity, upload Upload) (domain.Meeting, error) {
 				assert.Equal(t, "call.mp3", upload.Filename)
@@ -325,6 +327,7 @@ func TestHandler_add(t *testing.T) {
 
 	h := handler{
 		limits: Limits{MaxUploadBytes: 1024},
+		log: logger.New(),
 		service: &stubService{
 			addFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, error) {
 				return domain.Meeting{

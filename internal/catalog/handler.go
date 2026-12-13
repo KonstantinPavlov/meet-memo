@@ -209,8 +209,12 @@ func (h *handler) create(c *echo.Context) error {
 		Status:    meeting.Status,
 	}
 	if len(meeting.Files) > 0 {
-		resp.FileID = meeting.Files[0].ID.String()
-		resp.Position = meeting.Files[0].Position
+		file := meeting.Files[0]
+		resp.FileID = file.ID.String()
+		resp.Position = file.Position
+		h.log.Info("meeting created", "meeting_id", resp.MeetingID, "file_id", resp.FileID, "file", file.OriginalFileName, "size_bytes", file.SizeBytes)
+	} else {
+		h.log.Info("meeting created", "meeting_id", resp.MeetingID)
 	}
 	return c.JSON(http.StatusCreated, resp)
 }
@@ -249,6 +253,9 @@ func (h *handler) add(c *echo.Context) error {
 	if added != nil {
 		resp.FileID = added.ID.String()
 		resp.Position = added.Position
+		h.log.Info("file added", "meeting_id", resp.MeetingID, "file_id", resp.FileID, "file", added.OriginalFileName, "size_bytes", added.SizeBytes)
+	} else {
+		h.log.Info("file added", "meeting_id", resp.MeetingID)
 	}
 	return c.JSON(http.StatusCreated, resp)
 }
@@ -283,7 +290,7 @@ func (h *handler) delete(c *echo.Context) error {
 	if err != nil {
 		return writeError(c, err)
 	}
-	h.log.Info("meeting deleted ", "meeting_id", meetingID)
+	h.log.Info("meeting deleted", "meeting_id", meetingID)
 	return c.NoContent(http.StatusAccepted)
 }
 
