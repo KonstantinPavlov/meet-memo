@@ -12,7 +12,7 @@ func (f *Fault) Status() int {
 	switch f.Code {
 	case "not_found":
 		return 404
-	case "invalid_argument":
+	case "invalid_argument", "checksum_mismatch":
 		return 400
 	case "duplicate_file", "position_taken", "meeting_failed", "retry_not_allowed", "not_ready", "no_materials":
 		return 409
