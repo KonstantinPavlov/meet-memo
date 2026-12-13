@@ -12,7 +12,6 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 )
 
-
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 
@@ -85,6 +84,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = true
 		cmds = append(cmds, m.spinner.Tick, cmdLoadDetails(m.client, msg.resp.MeetingID))
 
+	case retriedMsg:
+		m.loading = false
+		m.statusLine = fmt.Sprintf("Retry started for %s", msg.meetingID)
+		m.loading = true
+		cmds = append(cmds, m.spinner.Tick, cmdLoadDetails(m.client, msg.meetingID))
+
+	case deletedMsg:
+		m.loading = false
+		m.statusLine = fmt.Sprintf("Delete meeting %s", msg.meetingID)
+		m.selectedCard = nil
+		m.transcript = ""
+		m.cursor = 0
+		m.loading = true
+		cmds = append(cmds, m.spinner.Tick, cmdLoadList(m.client, 50, 0))
+
 	case errMsg:
 		m.loading = false
 		m.statusLine = "Error: " + client.Describe(msg.err)
@@ -114,6 +128,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) handleModalKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" {
 		return m, tea.Quit
+	}
+
+	if m.modal == modalConfirmDelete {
+		switch msg.String() {
+		case "esc", "n":
+			m.modal = modalNone
+			m.statusLine = "Delete canceled"
+			return m, nil
+		case "y":
+			id := m.selectedMeetingID()
+			m.modal = modalNone
+			if id == "" {
+				return m, nil
+			}
+			m.loading = true
+			m.statusLine = "Deleteing meeting..."
+			return m, tea.Batch(m.spinner.Tick, cmdDelete(m.client, id))
+		}
+		return m, nil
 	}
 
 	// Шаг ввода названия после выбора файла
@@ -240,9 +273,27 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.spinner.Tick, cmdLoadList(m.client, 50, 0))
 		}
 
-	case "r":
+	case "u":
 		m.loading = true
 		return m, tea.Batch(m.spinner.Tick, cmdLoadList(m.client, 50, 0))
+
+	case "r":
+		id := m.selectedMeetingID()
+		if id == "" {
+			m.statusLine = "Select a meeting first to retry"
+			return m, nil
+		}
+		m.loading = true
+		m.statusLine = "Requesting retry..."
+		return m, tea.Batch(m.spinner.Tick, cmdRetry(m.client, id))
+
+	case "d":
+		if m.selectedMeetingID() == "" {
+			m.statusLine = "Select a meeting first to delete"
+			return m, nil
+		}
+		m.modal = modalConfirmDelete
+		return m, nil
 	}
 
 	if m.focus == focusList {

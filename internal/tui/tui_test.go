@@ -23,6 +23,8 @@ type mockClient struct {
 	addFileFunc    func(ctx context.Context, meetingID, path string, part int) (api.AddFileResponse, error)
 	transcriptFunc func(ctx context.Context, id string) (string, error)
 	findFunc       func(ctx context.Context, keyword string) ([]api.Found, error)
+	retryFunc      func(ctx context.Context, meetingID string) error
+	deleteFunc     func(ctx context.Context, meetingID string) error
 }
 
 func (m *mockClient) Me(ctx context.Context) (api.User, error) {
@@ -72,6 +74,20 @@ func (m *mockClient) Find(ctx context.Context, keyword string) ([]api.Found, err
 		return m.findFunc(ctx, keyword)
 	}
 	return nil, nil
+}
+
+func (m *mockClient) Retry(ctx context.Context, meetingID string) error {
+	if m.findFunc != nil {
+		return m.retryFunc(ctx, meetingID)
+	}
+	return nil
+}
+
+func (m *mockClient) Delete(ctx context.Context, meetingID string) error {
+	if m.findFunc != nil {
+		return m.deleteFunc(ctx, meetingID)
+	}
+	return nil
 }
 
 func keyMsg(s string) tea.KeyMsg {

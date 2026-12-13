@@ -25,6 +25,8 @@ type (
 	}
 	meetingCreatedMsg struct{ resp api.CreatedResponse }
 	fileAddedMsg      struct{ resp api.AddFileResponse }
+	retriedMsg        struct{ meetingID string }
+	deletedMsg        struct{ meetingID string }
 	errMsg            struct{ err error }
 )
 
@@ -92,6 +94,24 @@ func cmdAddFile(c client.API, meetingID, filePath string, part int) tea.Cmd {
 			return errMsg{err: err}
 		}
 		return fileAddedMsg{resp: resp}
+	}
+}
+
+func cmdRetry(c client.API, metingID string) tea.Cmd {
+	return func() tea.Msg {
+		if err := c.Retry(context.Background(), metingID); err != nil {
+			return errMsg{err: err}
+		}
+		return retriedMsg{meetingID: metingID}
+	}
+}
+
+func cmdDelete(c client.API, metingID string) tea.Cmd {
+	return func() tea.Msg {
+		if err := c.Delete(context.Background(), metingID); err != nil {
+			return errMsg{err: err}
+		}
+		return deletedMsg{meetingID: metingID}
 	}
 }
 

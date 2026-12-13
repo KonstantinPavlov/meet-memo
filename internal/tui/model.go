@@ -34,6 +34,7 @@ const (
 	modalPickFileCreate
 	modalEnterTitle
 	modalPickFileAdd
+	modalConfirmDelete
 )
 
 type Model struct {
