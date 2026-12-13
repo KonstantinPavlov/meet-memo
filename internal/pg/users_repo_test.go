@@ -35,7 +35,7 @@ func TestUsersRepo_Ensure(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, userID, u.ID)
 		assert.Equal(t, "telegram", u.Source)
-		assert.Equal(t, "42", u.ExtrnalID)
+		assert.Equal(t, "42", u.ExternalID)
 		assert.Equal(t, "Иван Иванов", u.DisplayName)
 		assert.Equal(t, now, u.CreatedAt)
 	})

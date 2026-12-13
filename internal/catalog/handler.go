@@ -67,7 +67,7 @@ func (h *handler) me(c *echo.Context) error {
 	return c.JSON(http.StatusOK, api.User{
 		UserID:      user.ID.String(),
 		Source:      user.Source,
-		ExternalID:  user.ExtrnalID,
+		ExternalID:  user.ExternalID,
 		DisplayName: user.DisplayName,
 		CreatedAt:   user.CreatedAt,
 	})

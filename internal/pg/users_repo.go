@@ -29,7 +29,7 @@ func (r *UsersRepo) Ensure(ctx context.Context, id identity.Identity) (domain.Us
 		var user domain.User
 		var displayName *string
 		err := r.client.QueryRow(ctx, ensureSQL, id.Source, id.ExternalID).
-			Scan(&user.ID, &user.Source, &user.ExtrnalID, &displayName, &user.CreatedAt)
+			Scan(&user.ID, &user.Source, &user.ExternalID, &displayName, &user.CreatedAt)
 		if err != nil {
 			return domain.User{}, fmt.Errorf("ensure user: %w", err)
 		}

@@ -177,7 +177,7 @@ func TestPgMeetingService_Me(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, userID, user.ID)
 	assert.Equal(t, "telegram", user.Source)
-	assert.Equal(t, "999", user.ExtrnalID)
+	assert.Equal(t, "999", user.ExternalID)
 	assert.Equal(t, "Test User", user.DisplayName)
 }
 

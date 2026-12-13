@@ -77,7 +77,7 @@ func TestHandler_Me(t *testing.T) {
 				return domain.User{
 					ID:          uid,
 					Source:      id.Source,
-					ExtrnalID:   id.ExternalID,
+					ExternalID:  id.ExternalID,
 					DisplayName: "Ivan",
 					CreatedAt:   time.Now(),
 				}, nil

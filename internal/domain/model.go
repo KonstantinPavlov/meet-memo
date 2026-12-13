@@ -9,7 +9,7 @@ import (
 type User struct {
 	ID          uuid.UUID
 	Source      string
-	ExtrnalID   string
+	ExternalID  string
 	DisplayName string
 	CreatedAt   time.Time
 }

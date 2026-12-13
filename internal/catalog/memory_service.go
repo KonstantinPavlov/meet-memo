@@ -56,7 +56,7 @@ func (s *MemoryMeetingService) getOrCreateUser(id identity.Identity) domain.User
 	u := domain.User{
 		ID:          uuid.New(),
 		Source:      id.Source,
-		ExtrnalID:   id.ExternalID,
+		ExternalID:  id.ExternalID,
 		DisplayName: "Mock User (" + id.ExternalID + ")",
 		CreatedAt:   time.Now().UTC(),
 	}

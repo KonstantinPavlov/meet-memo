@@ -87,7 +87,7 @@ func TestMemoryMeetingService_Me(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotEqual(t, uuid.Nil, u1.ID)
 	assert.Equal(t, "telegram", u1.Source)
-	assert.Equal(t, "12345", u1.ExtrnalID)
+	assert.Equal(t, "12345", u1.ExternalID)
 
 	// Повторный вызов возвращает того же пользователя с тем же ID
 	u2, err := svc.Me(ctx, id)
