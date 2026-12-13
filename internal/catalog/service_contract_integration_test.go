@@ -9,7 +9,6 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/config"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/KonstantinPavlov/meet-memo/internal/pg"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
