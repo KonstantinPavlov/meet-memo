@@ -141,7 +141,7 @@ func TestHandler_List(t *testing.T) {
 func TestHandler_GetAndViews(t *testing.T) {
 	e := echo.New()
 	mID := uuid.New()
-
+	changedAt := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
 	h := handler{
 		service: &stubService{
 			getFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) (domain.Meeting, error) {
@@ -149,11 +149,14 @@ func TestHandler_GetAndViews(t *testing.T) {
 					return domain.Meeting{}, api.NotFound()
 				}
 				return domain.Meeting{
-					ID:         mID,
-					Title:      "Demo",
-					Status:     "ready",
-					Transcript: "full transcript text",
-					Summary:    "short summary",
+					ID:              mID,
+					Title:           "Demo",
+					Status:          "ready",
+					StatusChangedAt: changedAt,
+					ErrorCode:       "transcribe_failed",
+					ErrorText:       "provider timeout",
+					Transcript:      "full transcript text",
+					Summary:         "short summary",
 				}, nil
 			},
 		},
@@ -181,6 +184,20 @@ func TestHandler_GetAndViews(t *testing.T) {
 		var txt api.TextResponse
 		assert.NoError(t, json.Unmarshal(rec.Body.Bytes(), &txt))
 		assert.Equal(t, "full transcript text", txt.Text)
+	})
+
+	t.Run("status view keeps change time and job error", func(t *testing.T) {
+		c, rec := newAuthContext(e, http.MethodGet, "/meetings/"+mID.String()+"/status", nil, true)
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: mID.String()}})
+
+		assert.NoError(t, h.status(c))
+		assert.Equal(t, http.StatusOK, rec.Code)
+
+		var view api.StatusView
+		assert.NoError(t, json.Unmarshal(rec.Body.Bytes(), &view))
+		assert.True(t, changedAt.Equal(view.StatusChangedAt))
+		assert.Equal(t, "transcribe_failed", view.ErrorCode)
+		assert.Equal(t, "provider timeout", view.ErrorText)
 	})
 
 	t.Run("not found from service", func(t *testing.T) {

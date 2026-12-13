@@ -90,6 +90,9 @@ func (s *PgMeetingService) Get(ctx context.Context, id identity.Identity, meetin
 
 	if statusView, err := s.meetingsRepo.Status(ctx, user.ID, meetingID); err == nil {
 		meeting.Status = statusView.Status
+		meeting.StatusChangedAt = statusView.StatusChangedAt
+		meeting.ErrorCode = statusView.ErrorCode
+		meeting.ErrorText = statusView.ErrorText
 	} else if !isNotFound(err) {
 		return domain.Meeting{}, err
 	}

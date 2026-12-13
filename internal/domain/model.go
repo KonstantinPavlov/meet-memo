@@ -15,16 +15,17 @@ type User struct {
 }
 
 type Meeting struct {
-	ID         uuid.UUID
-	OwnerID    uuid.UUID
-	Title      string
-	Status     string
-	ErrorCode  string
-	ErrorText  string
-	Files      []MeetingFile
-	Summary    string
-	Transcript string
-	CreatedAt  time.Time
+	ID              uuid.UUID
+	OwnerID         uuid.UUID
+	Title           string
+	Status          string
+	StatusChangedAt time.Time
+	ErrorCode       string
+	ErrorText       string
+	Files           []MeetingFile
+	Summary         string
+	Transcript      string
+	CreatedAt       time.Time
 }
 
 type NewMeeting struct {

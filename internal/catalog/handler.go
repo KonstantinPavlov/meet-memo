@@ -158,6 +158,9 @@ func (h *handler) status(c *echo.Context) error {
 		MeetingID: meeting.ID.String(),
 		Status:    meeting.Status,
 		CreatedAt: meeting.CreatedAt,
+		StatusChangedAt: meeting.StatusChangedAt,
+		ErrorCode: meeting.ErrorCode,
+		ErrorText: meeting.ErrorText,
 	})
 }
 
