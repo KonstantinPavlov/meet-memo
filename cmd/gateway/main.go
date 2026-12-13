@@ -175,5 +175,6 @@ func main() {
 		}
 		log.Fatalf("gateway: startup failed: %v", err)
 	}
-
+	
+	container.GetResources().Logger.Info("application stopped")
 }

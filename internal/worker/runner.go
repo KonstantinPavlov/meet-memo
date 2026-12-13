@@ -108,7 +108,7 @@ func (r *Runner) handle(ctx context.Context, workerID string, job domain.Job) {
 		if failErr := r.JobsSource.Fail(ctx, job.ID, workerID, code, text); failErr != nil {
 			r.Log.Error("fail job", "worker", workerID, "job_id", job.ID, "meeting_id", job.MeetingID, "stage", job.Stage, "err", failErr)
 		} else {
-			r.Log.Error("status changed", "worker", workerID, "job_id", job.ID, "meeting_id", job.MeetingID, "stage", job.Stage, "to", "failed", "code", code)
+			r.Log.Info("status changed", "worker", workerID, "job_id", job.ID, "meeting_id", job.MeetingID, "stage", job.Stage, "to", "failed", "code", code)
 		}
 	}
 }

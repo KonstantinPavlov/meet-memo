@@ -201,5 +201,5 @@ func main() {
 		}
 		log.Fatalf("catalog: startup failed: %v", err)
 	}
-
+	container.GetResources().Logger.Info("application stopped")
 }
