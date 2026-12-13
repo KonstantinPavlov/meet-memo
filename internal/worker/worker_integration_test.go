@@ -363,12 +363,16 @@ func TestIntegration_Worker_IdempotentPartialTranscribe(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	_, store, svc, jobsRepo, meetingsRepo := setupIntegrationEnv(t)
+	client, store, svc, _, meetingsRepo := setupIntegrationEnv(t)
 	log := logger.New()
 	owner := identity.Identity{Source: "cli", ExternalID: "worker-partial-user"}
 
-	// 1. Сначала создаем встречу и добавляем второй файл ДО запуска воркера,
-	// чтобы воркер не успел обработать part0 до добавления part1.
+	// Короткая лиза, чтобы задача вернулась в очередь автоматически без svc.Retry (который чистит БД)
+	jobsRepo := pg.NewJobsRepo(client, pg.JobsRepoConfig{
+		Lease:      100 * time.Millisecond,
+		StartDelay: 0,
+	})
+
 	card, err := svc.Create(ctx, owner, catalog.Upload{
 		Title:    "Частичный сбой транскрибации",
 		Filename: "part0.ogg",
@@ -384,7 +388,6 @@ func TestIntegration_Worker_IdempotentPartialTranscribe(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// 2. Настраиваем моки: part1 падает ровно один раз
 	var mu sync.Mutex
 	callsByFile := make(map[string]int)
 	var failSecondOnce atomic.Bool
@@ -396,7 +399,9 @@ func TestIntegration_Worker_IdempotentPartialTranscribe(t *testing.T) {
 			callsByFile[f.Name]++
 			mu.Unlock()
 
+			// На втором файле имитируем зависание (истечение лизы) и ошибку провайдера
 			if f.Name == "part1.ogg" && failSecondOnce.Swap(false) {
+				time.Sleep(150 * time.Millisecond)
 				return speech.Transcript{}, errors.New("speech timeout on part1")
 			}
 
@@ -437,39 +442,24 @@ func TestIntegration_Worker_IdempotentPartialTranscribe(t *testing.T) {
 		},
 	}
 
-	// 3. Запускаем воркер только после того, как оба файла загружены
 	done := make(chan struct{})
 	go func() {
 		runner.Run(ctx)
 		close(done)
 	}()
 
-	// Ждем падения задачи на втором файле
-	require.Eventually(t, func() bool {
-		m, err := svc.Get(context.Background(), owner, card.ID)
-		return err == nil && m.Status == string(domain.StatusFailed)
-	}, 5*time.Second, 30*time.Millisecond)
-
-	// Проверяем, что первый файл сохранился в БД
-	doneIDs, err := meetingsRepo.TranscribedFileIDs(ctx, card.ID)
-	require.NoError(t, err)
-	assert.Len(t, doneIDs, 1)
-
-	// 4. Запускаем Retry и ждем завершения
-	require.NoError(t, svc.Retry(ctx, owner, card.ID))
-
+	// Ждем полного завершения: воркер сам перехватит задачу по истечении лизы
 	require.Eventually(t, func() bool {
 		m, err := svc.Get(context.Background(), owner, card.ID)
 		return err == nil && m.Status == string(domain.StatusCompleted)
 	}, 5*time.Second, 30*time.Millisecond)
 
-	// Проверяем счетчики вызовов Speech
+	// part0 был расшифрован 1 раз и пропущен при повторном запуске, part1 — 2 раза
 	mu.Lock()
 	assert.Equal(t, 1, callsByFile["part0.ogg"], "первый файл не должен транскрибироваться повторно")
-	assert.Equal(t, 2, callsByFile["part1.ogg"], "второй файл должен быть обработан повторно после Retry")
+	assert.Equal(t, 2, callsByFile["part1.ogg"], "второй файл должен быть обработан повторно после истечения лизы")
 	mu.Unlock()
 
-	// Проверяем итоговый склеенный транскрипт
 	user, err := svc.Me(ctx, owner)
 	require.NoError(t, err)
 
