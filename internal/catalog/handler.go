@@ -61,7 +61,7 @@ func (h *handler) me(c *echo.Context) error {
 	}
 	user, err := h.service.Me(c.Request().Context(), identity)
 	if err != nil {
-		return writeError(c, auth.ErrUnautorized)
+		return writeError(c, err)
 	}
 
 	return c.JSON(http.StatusOK, api.User{

@@ -101,6 +101,20 @@ func TestHandler_Me(t *testing.T) {
 		assert.NoError(t, h.me(c))
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	})
+
+	t.Run("service error is not reported as unauthorized", func(t *testing.T) {
+		broken := handler{
+			service: &stubService{
+				meFn: func(ctx context.Context, id identity.Identity) (domain.User, error) {
+					return domain.User{}, errors.New("db is down")
+				},
+			},
+		}
+		c, rec := newAuthContext(e, http.MethodGet, "/me", nil, true)
+		assert.NoError(t, broken.me(c))
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	})
 }
 
 func TestHandler_List(t *testing.T) {

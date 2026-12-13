@@ -42,7 +42,7 @@ func writeFault(w http.ResponseWriter, err error) {
 		detail = api.ErrorDetail{Code: "internal", Message: "internal server error"}
 	}
 
-	w.Header().Set("Contetn-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(api.ErrorBody{Error: detail})
 }
