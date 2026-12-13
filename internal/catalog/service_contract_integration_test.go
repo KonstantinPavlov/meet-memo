@@ -23,7 +23,7 @@ func TestContractPgMeetingService(t *testing.T) {
 	ctx := t.Context()
 	client := pg.New(config.PgConfig{DSN: testDSN()}, logger.New())
 	assert.NoError(t, client.Start(ctx))
-	t.Cleanup(func() { _ = client.Start(ctx) })
+	t.Cleanup(func() { _ = client.Stop(ctx) })
 	assert.NoError(t, client.Migrate(ctx, os.DirFS("../../migrations")))
 
 	runContract(t, func(t *testing.T) MeetingService {

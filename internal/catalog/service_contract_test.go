@@ -213,7 +213,7 @@ func runContract(t *testing.T, build func(t *testing.T) MeetingService) {
 	for _, tc := range contractCases {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := build(t)
-			id := identity.Identity{Source: "contract", ExternalID: t.Name()}
+			id := identity.Identity{Source: "cli", ExternalID: t.Name()}
 			tc.run(t, svc, id)
 		})
 	}
