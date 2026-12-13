@@ -97,21 +97,21 @@ func cmdAddFile(c client.API, meetingID, filePath string, part int) tea.Cmd {
 	}
 }
 
-func cmdRetry(c client.API, metingID string) tea.Cmd {
+func cmdRetry(c client.API, meetingID string) tea.Cmd {
 	return func() tea.Msg {
-		if err := c.Retry(context.Background(), metingID); err != nil {
+		if err := c.Retry(context.Background(), meetingID); err != nil {
 			return errMsg{err: err}
 		}
-		return retriedMsg{meetingID: metingID}
+		return retriedMsg{meetingID: meetingID}
 	}
 }
 
-func cmdDelete(c client.API, metingID string) tea.Cmd {
+func cmdDelete(c client.API, meetingID string) tea.Cmd {
 	return func() tea.Msg {
-		if err := c.Delete(context.Background(), metingID); err != nil {
+		if err := c.Delete(context.Background(), meetingID); err != nil {
 			return errMsg{err: err}
 		}
-		return deletedMsg{meetingID: metingID}
+		return deletedMsg{meetingID: meetingID}
 	}
 }
 

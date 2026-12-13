@@ -92,7 +92,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case deletedMsg:
 		m.loading = false
-		m.statusLine = fmt.Sprintf("Delete meeting %s", msg.meetingID)
+		m.statusLine = fmt.Sprintf("Deleted meeting %s", msg.meetingID)
 		m.selectedCard = nil
 		m.transcript = ""
 		m.cursor = 0
@@ -143,7 +143,7 @@ func (m Model) handleModalKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.loading = true
-			m.statusLine = "Deleteing meeting..."
+			m.statusLine = "Deleting meeting..."
 			return m, tea.Batch(m.spinner.Tick, cmdDelete(m.client, id))
 		}
 		return m, nil

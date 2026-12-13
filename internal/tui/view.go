@@ -96,10 +96,10 @@ func (m Model) renderModal() string {
 		if m.selectedCard != nil {
 			title = m.selectedCard.Title
 		}
-		b.WriteString("DELETE MEETING")
+		b.WriteString("DELETE MEETING\n")
 		fmt.Fprintf(&b, "%s\n", truncate(title, modalWidth-4))
 		b.WriteString("────────────────────────────────────────\n")
-		b.WriteString("Files, transcript and summary willbe removed.\n")
+		b.WriteString("Files, transcript and summary will be removed.\n")
 		b.WriteString("[y] delete | [n/Esc] cancel")
 	}
 

@@ -77,14 +77,14 @@ func (m *mockClient) Find(ctx context.Context, keyword string) ([]api.Found, err
 }
 
 func (m *mockClient) Retry(ctx context.Context, meetingID string) error {
-	if m.findFunc != nil {
+	if m.retryFunc != nil {
 		return m.retryFunc(ctx, meetingID)
 	}
 	return nil
 }
 
 func (m *mockClient) Delete(ctx context.Context, meetingID string) error {
-	if m.findFunc != nil {
+	if m.deleteFunc != nil {
 		return m.deleteFunc(ctx, meetingID)
 	}
 	return nil
@@ -200,6 +200,52 @@ func TestCommands_Unit(t *testing.T) {
 		resAdd, ok := cmdAddFile(stub, "m-9", "/fake/part2.mp3", 2)().(fileAddedMsg)
 		if !ok || resAdd.resp.Position != 2 || gotPart != 2 {
 			t.Fatalf("unexpected add file result: %#v (part=%d)", resAdd, gotPart)
+		}
+	})
+
+	t.Run("cmdRetry_SuccessAndError", func(t *testing.T) {
+		var gotID string
+		okStub := &mockClient{
+			retryFunc: func(_ context.Context, id string) error {
+				gotID = id
+				return nil
+			},
+		}
+		res, ok := cmdRetry(okStub, "m-10")().(retriedMsg)
+		if !ok || res.meetingID != "m-10" || gotID != "m-10" {
+			t.Fatalf("unexpected retry result: %#v (id=%q)", res, gotID)
+		}
+
+		errStub := &mockClient{
+			retryFunc: func(context.Context, string) error {
+				return errors.New("retry failed")
+			},
+		}
+		if _, ok := cmdRetry(errStub, "m-10")().(errMsg); !ok {
+			t.Fatal("expected errMsg on retry error")
+		}
+	})
+
+	t.Run("cmdDelete_SuccessAndError", func(t *testing.T) {
+		var gotID string
+		okStub := &mockClient{
+			deleteFunc: func(_ context.Context, id string) error {
+				gotID = id
+				return nil
+			},
+		}
+		res, ok := cmdDelete(okStub, "m-11")().(deletedMsg)
+		if !ok || res.meetingID != "m-11" || gotID != "m-11" {
+			t.Fatalf("unexpected delete result: %#v (id=%q)", res, gotID)
+		}
+
+		errStub := &mockClient{
+			deleteFunc: func(context.Context, string) error {
+				return errors.New("delete failed")
+			},
+		}
+		if _, ok := cmdDelete(errStub, "m-11")().(errMsg); !ok {
+			t.Fatal("expected errMsg on delete error")
 		}
 	})
 }
@@ -344,4 +390,98 @@ func TestHelpers(t *testing.T) {
 	if got := truncate("abc", 6); got != "abc" {
 		t.Errorf("truncate short = %q", got)
 	}
+}
+
+func TestModel_RetryAndDelete_Unit(t *testing.T) {
+	now := time.Date(2026, 11, 29, 14, 0, 0, 0, time.UTC)
+
+	t.Run("Retry_NoSelectionAndSuccess", func(t *testing.T) {
+		m := NewModel(&mockClient{})
+		next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+		m = next.(Model)
+
+		// Нажатие r при пустом списке
+		next, cmd := m.Update(keyMsg("r"))
+		m = next.(Model)
+		if cmd != nil || !strings.Contains(m.statusLine, "Select a meeting first to retry") {
+			t.Fatalf("unexpected behavior on empty retry: status=%q cmd=%v", m.statusLine, cmd)
+		}
+
+		// Загружаем встречу и нажимаем r
+		next, _ = m.Update(listLoadedMsg{items: []api.ListItem{
+			{MeetingID: "m-1", Title: "Failed Meeting", Status: "failed", CreatedAt: now},
+		}})
+		m = next.(Model)
+
+		next, cmd = m.Update(keyMsg("r"))
+		m = next.(Model)
+		if !m.loading || cmd == nil || m.statusLine != "Requesting retry..." {
+			t.Fatalf("expected retry command and loading state, got status=%q loading=%v", m.statusLine, m.loading)
+		}
+
+		// Обработка ответа retriedMsg
+		next, reloadCmd := m.Update(retriedMsg{meetingID: "m-1"})
+		m = next.(Model)
+		if !m.loading || reloadCmd == nil || m.statusLine != "Retry started for m-1" {
+			t.Fatalf("unexpected state after retriedMsg: status=%q loading=%v", m.statusLine, m.loading)
+		}
+	})
+
+	t.Run("Delete_NoSelectionCancelAndConfirm", func(t *testing.T) {
+		m := NewModel(&mockClient{})
+		next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+		m = next.(Model)
+
+		// Нажатие d при пустом списке
+		next, cmd := m.Update(keyMsg("d"))
+		m = next.(Model)
+		if cmd != nil || !strings.Contains(m.statusLine, "Select a meeting first to delete") {
+			t.Fatalf("unexpected behavior on empty delete: status=%q cmd=%v", m.statusLine, cmd)
+		}
+
+		// Загружаем встречу и карточку
+		next, _ = m.Update(listLoadedMsg{items: []api.ListItem{
+			{MeetingID: "m-2", Title: "Meeting To Delete", Status: "ready", CreatedAt: now},
+		}})
+		m = next.(Model)
+		next, _ = m.Update(cardLoadedMsg{
+			card: api.MeetingCard{MeetingID: "m-2", Title: "Meeting To Delete", Status: "ready", CreatedAt: now},
+		})
+		m = next.(Model)
+
+		// Открываем модалку подтверждения (d) и отменяем (n)
+		next, _ = m.Update(keyMsg("d"))
+		m = next.(Model)
+		if m.modal != modalConfirmDelete {
+			t.Fatalf("expected modalConfirmDelete, got %v", m.modal)
+		}
+		if !strings.Contains(m.View(), "DELETE MEETING") || !strings.Contains(m.View(), "Meeting To Delete") {
+			t.Error("expected delete confirmation modal content in View()")
+		}
+
+		next, _ = m.Update(keyMsg("n"))
+		m = next.(Model)
+		if m.modal != modalNone || m.statusLine != "Delete canceled" {
+			t.Fatalf("expected canceled delete, got modal=%v status=%q", m.modal, m.statusLine)
+		}
+
+		// Открываем модалку снова (d) и подтверждаем (y)
+		next, _ = m.Update(keyMsg("d"))
+		m = next.(Model)
+		next, delCmd := m.Update(keyMsg("y"))
+		m = next.(Model)
+		if m.modal != modalNone || !m.loading || delCmd == nil || m.statusLine != "Deleting meeting..." {
+			t.Fatalf("expected delete execution, got modal=%v loading=%v status=%q", m.modal, m.loading, m.statusLine)
+		}
+
+		// Обработка ответа deletedMsg: сброс карточки, курсора и перезагрузка списка
+		next, reloadCmd := m.Update(deletedMsg{meetingID: "m-2"})
+		m = next.(Model)
+		if m.selectedCard != nil || m.transcript != "" || m.cursor != 0 || reloadCmd == nil {
+			t.Fatalf("expected state reset and reload after deletedMsg, got card=%v cursor=%d", m.selectedCard, m.cursor)
+		}
+		if m.statusLine != "Deleted meeting m-2" {
+			t.Errorf("unexpected statusLine: %q", m.statusLine)
+		}
+	})
 }
