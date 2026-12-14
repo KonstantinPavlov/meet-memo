@@ -471,7 +471,7 @@ func TestHandler_Chat_ValidationAndStatus(t *testing.T) {
 	mID := uuid.New()
 
 	h := handler{
-		limits: Limits{MaxUploadBytes: 1024},
+		limits: Limits{MaxUploadBytes: 1024, MaxChatBodyBytes: 1024},
 		log:    logger.New(),
 		service: &stubService{
 			getFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) (domain.Meeting, error) {
@@ -527,7 +527,7 @@ func TestHandler_Chat_ValidationAndStatus(t *testing.T) {
 		defer workerSrv.Close()
 
 		hWithWorker := handler{
-			limits: Limits{MaxUploadBytes: 1024},
+			limits: Limits{MaxUploadBytes: 1024, MaxChatBodyBytes: 1024},
 			log:    logger.New(),
 			worker: client.NewWorkerClient(workerSrv.URL, "tok", time.Second),
 			service: &stubService{
