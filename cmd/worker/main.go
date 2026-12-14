@@ -12,12 +12,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/KonstantinPavlov/meet-memo/internal/api"
+	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/KonstantinPavlov/meet-memo/internal/config"
 	"github.com/KonstantinPavlov/meet-memo/internal/core"
 	"github.com/KonstantinPavlov/meet-memo/internal/filestore"
 	"github.com/KonstantinPavlov/meet-memo/internal/filestore/local"
 	"github.com/KonstantinPavlov/meet-memo/internal/filestore/minio"
 	"github.com/KonstantinPavlov/meet-memo/internal/http_server"
+	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/KonstantinPavlov/meet-memo/internal/llm"
 	llmstub "github.com/KonstantinPavlov/meet-memo/internal/llm/stub"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
@@ -31,6 +34,7 @@ import (
 type AppConfig struct {
 	App        config.App              `yaml:"app"`
 	Server     config.Server           `yaml:"server"`
+	Auth       config.Auth             `yaml:"auth"`
 	Storage    config.StorageConfig    `yaml:"storage"`
 	Datasource config.DatasourceConfig `yaml:"datasource"`
 	Worker     WorkerConfig            `yaml:"worker"`
@@ -54,6 +58,7 @@ type AppResources struct {
 	Logger     *logger.Logger
 	Config     *AppConfig
 	Store      filestore.Store
+	PgClient   pg.PgClient
 	Jobs       worker.JobSource
 	Meetings   worker.MeetingSource
 	Speech     speech.Speech
@@ -122,6 +127,7 @@ func setUpDatasource(c core.Container[AppResources]) core.StopFn {
 		return func() {}
 	}
 	c.GetResources().Meetings = pg.NewMeetingsRepo(pgClient, log)
+	c.GetResources().PgClient = pgClient
 	c.GetResources().Jobs = pg.NewJobsRepo(pgClient, pg.JobsRepoConfig{
 		Lease:      cfg.Worker.Lease.Std(),
 		StartDelay: cfg.Worker.StartDelay.Std(),
@@ -224,11 +230,21 @@ func setUpHTTPServer(c core.Container[AppResources]) core.StopFn {
 	cfg := c.GetResources().Config
 	log := c.GetResources().Logger
 	grace := cfg.App.ShutdownGrace.Std()
-
+	auth := auth.InternalAuthenticator{Token: cfg.Auth.Token}
 	srv := http_server.NewHttpServer(&http_server.HttpServerOptions{
-		Name:             "catalog",
-		Address:          cfg.Server.Addr,
-		ConnectedRoutes:  func(e *echo.Echo) {},
+		Name:    "worker",
+		Address: cfg.Server.Addr,
+		ConnectedRoutes: func(e *echo.Echo) {
+			chatter := &worker.Chatter{
+				Users:    pg.NewUsersRepo(c.GetResources().PgClient, log),
+				Chats:    pg.NewChatRepo(c.GetResources().PgClient, log),
+				Meetings: c.GetResources().Meetings,
+				LLM:      c.GetResources().LLM,
+				Log:      log,
+			}
+			group := e.Group("", workerAuth(auth))
+			group.POST("/chat", chatter.Chat)
+		},
 		Log:              log,
 		GracefullTimeout: grace,
 	})
@@ -255,6 +271,22 @@ func setUpHTTPServer(c core.Container[AppResources]) core.StopFn {
 		case <-done:
 		case <-timer.C:
 			log.Warn("http server did not finis live requests within grace", "grace", grace.String())
+		}
+	}
+}
+
+func workerAuth(a auth.Authenticator) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			id, err := a.Authenticate(c.Request())
+			if err != nil {
+				c.Response().Header().Set("Content-Type", "application/json")
+				return c.JSON(http.StatusUnauthorized, api.ErrorBody{
+					Error: api.ErrorDetail{Code: "unauthorized", Message: "not authorized"},
+				})
+			}
+			c.SetRequest(c.Request().WithContext(identity.With(c.Request().Context(), id)))
+			return next(c)
 		}
 	}
 }

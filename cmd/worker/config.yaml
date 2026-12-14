@@ -3,8 +3,8 @@ app:
   shutdown_grace: 30s
 server:
   addr: :8082
-#auth:
-#  token: dev-internal-token
+auth:
+  token: dev-internal-token
 
 storage:
   #kind: local

@@ -2,13 +2,14 @@ package catalog
 
 import (
 	"github.com/KonstantinPavlov/meet-memo/internal/auth"
+	"github.com/KonstantinPavlov/meet-memo/internal/client"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/labstack/echo/v5"
 )
 
-func Routes(e *echo.Echo, service MeetingService, a auth.Authenticator, l *logger.Logger, limit Limits) {
-	handler := handler{service: service, log: l, limits: limit}
+func Routes(e *echo.Echo, service MeetingService, worker *client.WorkerClient, a auth.Authenticator, l *logger.Logger, limit Limits) {
+	handler := handler{service: service, worker: worker, log: l, limits: limit}
 	group := e.Group("", authMiddleware(a))
 	group.GET("/me", handler.me)
 	group.GET("/meetings", handler.list)
@@ -21,7 +22,7 @@ func Routes(e *echo.Echo, service MeetingService, a auth.Authenticator, l *logge
 	group.POST("/meetings/:id/retry", handler.retry)
 	group.DELETE("/meetings/:id", handler.delete)
 	group.GET("/search", handler.search)
-	//group.POST("/chat", handler.chat)
+	group.POST("/chat", handler.chat)
 }
 
 func authMiddleware(a auth.Authenticator) echo.MiddlewareFunc {

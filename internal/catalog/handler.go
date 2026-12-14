@@ -1,8 +1,10 @@
 package catalog
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/auth"
@@ -26,6 +28,7 @@ const (
 
 type handler struct {
 	service MeetingService
+	worker  *client.WorkerClient
 	log     *logger.Logger
 	limits  Limits
 }
@@ -233,7 +236,7 @@ func (h *handler) add(c *echo.Context) error {
 	}
 	meetingID, err := meetingIDFrom(c)
 	if err != nil {
-		return err
+		return writeError(c, err)
 	}
 	meeting, err := h.service.Add(c.Request().Context(), identity, meetingID, upload)
 	if err != nil {
@@ -267,7 +270,7 @@ func (h *handler) retry(c *echo.Context) error {
 	}
 	meetingID, err := meetingIDFrom(c)
 	if err != nil {
-		return err
+		return writeError(c, err)
 	}
 	err = h.service.Retry(c.Request().Context(), identity, meetingID)
 	if err != nil {
@@ -284,7 +287,7 @@ func (h *handler) delete(c *echo.Context) error {
 	}
 	meetingID, err := meetingIDFrom(c)
 	if err != nil {
-		return err
+		return writeError(c, err)
 	}
 	err = h.service.Delete(c.Request().Context(), identity, meetingID)
 	if err != nil {
@@ -317,4 +320,42 @@ func (h *handler) search(c *echo.Context) error {
 	}
 	resp := api.FindResponse{Items: found}
 	return c.JSON(http.StatusOK, resp)
+}
+
+func (h *handler) chat(c *echo.Context) error {
+	identity, ok := identityFrom(c)
+	if !ok {
+		return writeError(c, auth.ErrUnautorized)
+	}
+	r := c.Request()
+	r.Body = http.MaxBytesReader(c.Response(), r.Body, h.limits.MaxUploadBytes)
+	var request api.ChatRequest
+
+	if err := json.NewDecoder(c.Request().Body).Decode(&request); err != nil {
+		return writeError(c, &api.Fault{Code: "invalid_argument", Message: "invalid request body"})
+	}
+	meetingID, err := uuid.Parse(request.MeetingID)
+	if err != nil {
+		return writeError(c, &api.Fault{Code: "invalid_argument", Message: "meeting_id is required"})
+	}
+	question := strings.TrimSpace(request.Question)
+	if question == "" {
+		return writeError(c, &api.Fault{Code: "invalid_argument", Message: "question is required"})
+	}
+
+	meeting, err := h.service.Get(c.Request().Context(), identity, meetingID)
+	if err != nil {
+		return writeError(c, err)
+	}
+
+	if meeting.Status != string(domain.StatusCompleted) {
+		return writeError(c, api.Conflict("not_ready", "meeting is not processed yet", nil))
+	}
+
+	answer, err := h.worker.Ask(c.Request().Context(), identity, meetingID.String(), question)
+	if err != nil {
+		return writeError(c, err)
+	}
+	h.log.Info("chat answered", "meeting_id", meetingID)
+	return c.JSON(http.StatusOK, answer)
 }

@@ -175,6 +175,7 @@ func (m *mockSpeech) Stop(ctx context.Context) error {
 
 type mockLLM struct {
 	summarizeFn func(ctx context.Context, mat llm.Material) (domain.Summary, error)
+	answerFn    func(ctx context.Context, question string, materials []llm.Material, history []llm.Message) (llm.Answer, error)
 }
 
 func (m *mockLLM) Stop(ctx context.Context) error {
@@ -189,6 +190,9 @@ func (m *mockLLM) Summarize(ctx context.Context, mat llm.Material) (domain.Summa
 }
 
 func (m *mockLLM) Answer(ctx context.Context, question string, materials []llm.Material, history []llm.Message) (llm.Answer, error) {
+	if m.answerFn != nil {
+		return m.answerFn(ctx, question, materials, history)
+	}
 	return llm.Answer{}, nil
 }
 

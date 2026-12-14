@@ -14,6 +14,7 @@ import (
 
 	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/KonstantinPavlov/meet-memo/internal/catalog"
+	"github.com/KonstantinPavlov/meet-memo/internal/client"
 	"github.com/KonstantinPavlov/meet-memo/internal/config"
 	"github.com/KonstantinPavlov/meet-memo/internal/core"
 	"github.com/KonstantinPavlov/meet-memo/internal/filestore"
@@ -30,9 +31,16 @@ type AppConfig struct {
 	App        config.App              `yaml:"app"`
 	Server     config.Server           `yaml:"server"`
 	Auth       config.Auth             `yaml:"auth"`
+	Worker     WorkerConfig            `yaml:"worker"`
 	Limits     Limits                  `yaml:"limits"`
 	Storage    config.StorageConfig    `yaml:"storage"`
 	Datasource config.DatasourceConfig `yaml:"datasource"`
+}
+
+type WorkerConfig struct {
+	Addr    string          `yaml:"addr"`
+	Token   string          `yaml:"token"`
+	Timeout config.Duration `yaml:"timeout"`
 }
 
 type Limits struct {
@@ -41,12 +49,13 @@ type Limits struct {
 }
 
 type AppResources struct {
-	ConfigPath string
-	Logger     *logger.Logger
-	Config     *AppConfig
-	Store      filestore.Store
-	Service    catalog.MeetingService
-	HTTPServer http_server.HttpServer
+	ConfigPath   string
+	Logger       *logger.Logger
+	Config       *AppConfig
+	Store        filestore.Store
+	Service      catalog.MeetingService
+	WorkerClient *client.WorkerClient
+	HTTPServer   http_server.HttpServer
 }
 
 var errConfig = errors.New("config error")
@@ -135,6 +144,8 @@ func setUpHTTPServer(c core.Container[AppResources]) core.StopFn {
 	grace := cfg.App.ShutdownGrace.Std()
 
 	auth := auth.InternalAuthenticator{Token: c.GetResources().Config.Auth.Token}
+	workerClient := client.NewWorkerClient(cfg.Worker.Addr, cfg.Worker.Token, cfg.Worker.Timeout.Std())
+	c.GetResources().WorkerClient = workerClient
 
 	srv := http_server.NewHttpServer(&http_server.HttpServerOptions{
 		Name:    "catalog",
@@ -143,6 +154,7 @@ func setUpHTTPServer(c core.Container[AppResources]) core.StopFn {
 			catalog.Routes(
 				e,
 				c.GetResources().Service,
+				workerClient,
 				auth,
 				log,
 				catalog.Limits{
