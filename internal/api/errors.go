@@ -16,6 +16,10 @@ func (f *Fault) Status() int {
 		return 400
 	case "duplicate_file", "position_taken", "meeting_failed", "retry_not_allowed", "not_ready", "no_materials":
 		return 409
+	case "provider_failed", "worker_unavilable":
+		return 502
+	case "provider_timeout":
+		return 504
 	default:
 		return 500
 	}

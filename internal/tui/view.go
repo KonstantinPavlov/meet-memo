@@ -101,6 +101,15 @@ func (m Model) renderModal() string {
 		b.WriteString("────────────────────────────────────────\n")
 		b.WriteString("Files, transcript and summary will be removed.\n")
 		b.WriteString("[y] delete | [n/Esc] cancel")
+	case modalChat:
+		title := m.selectedMeetingID()
+		if m.selectedCard != nil {
+			title = m.selectedCard.Title
+		}		
+		fmt.Fprintf(&b, "ASK ABOUT: %s\n", truncate(title, modalWidth-12))
+		b.WriteString("────────────────────────────────────────\n")
+		b.WriteString(m.chatInput.View())
+		b.WriteString("\n\n[Enter] ask | [Esc] cancel")
 	}
 
 	box := modalBox.Width(modalWidth).Render(b.String())
@@ -215,7 +224,7 @@ func (m Model) renderStatus() string {
 }
 
 func (m Model) renderFooter() string {
-	line := " [n] new | [a] add file | [r] retry | [d] delete | [Tab] scroll/list | [/] search | [u] refresh | [q] quit"
+	line := " [n] new | [a] add file | [r] retry | [d] delete | [c] ask | [Tab] scroll/list | [/] search | [u] refresh | [q] quit"
 	return truncate(line, max(m.width-1, 10))
 }
 

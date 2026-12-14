@@ -35,6 +35,7 @@ const (
 	modalEnterTitle
 	modalPickFileAdd
 	modalConfirmDelete
+	modalChat
 )
 
 type Model struct {
@@ -61,9 +62,11 @@ type Model struct {
 	selectedCard *api.MeetingCard
 	transcript   string
 	pickedFile   string
+	chatAnswer   string
 
 	searchInput textinput.Model
 	titleInput  textinput.Model
+	chatInput   textinput.Model
 	filepicker  filepicker.Model
 	viewport    viewport.Model
 	spinner     spinner.Model
@@ -77,6 +80,10 @@ func NewModel(c client.API) Model {
 	titleIn := textinput.New()
 	titleIn.Placeholder = "Meeting title..."
 	titleIn.CharLimit = 128
+
+	chatIn := textinput.New()
+	chatIn.Placeholder = "Ask about this meeting..."
+	chatIn.CharLimit = 1024
 
 	fp := filepicker.New()
 	fp.AllowedTypes = []string{".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac", ".mp4", ".txt"}
@@ -99,6 +106,7 @@ func NewModel(c client.API) Model {
 		loading:     true,
 		searchInput: ti,
 		titleInput:  titleIn,
+		chatInput:   chatIn,
 		filepicker:  fp,
 		viewport:    viewport.New(0, 0),
 		spinner:     sp,

@@ -67,6 +67,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case cardLoadedMsg:
 		m.loading = false
+		if m.selectedCard == nil || m.selectedCard.MeetingID != msg.card.MeetingID {
+			m.chatAnswer = ""
+		}
 		m.selectedCard = &msg.card
 		m.transcript = msg.transcript
 		m.syncViewportContent()
@@ -90,11 +93,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = true
 		cmds = append(cmds, m.spinner.Tick, cmdLoadDetails(m.client, msg.meetingID))
 
+	case answerMsg:
+		m.loading = false
+		m.chatAnswer = msg.answer
+		m.statusLine = "Answer recieved"
+		m.syncViewportContent()
+
 	case deletedMsg:
 		m.loading = false
 		m.statusLine = fmt.Sprintf("Deleted meeting %s", msg.meetingID)
 		m.selectedCard = nil
 		m.transcript = ""
+		m.chatAnswer = ""
 		m.cursor = 0
 		m.loading = true
 		cmds = append(cmds, m.spinner.Tick, cmdLoadList(m.client, 50, 0))
@@ -128,6 +138,32 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) handleModalKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" {
 		return m, tea.Quit
+	}
+	if m.modal == modalChat {
+		switch msg.String() {
+		case "esc":
+			m.modal = modalNone
+			m.chatInput.Blur()
+			return m, nil
+		case "enter":
+			question := strings.TrimSpace(m.chatInput.Value())
+			if question == "" {
+				return m, nil
+			}
+			id := m.selectedMeetingID()
+			m.modal = modalNone
+			m.chatInput.Blur()
+			m.chatInput.SetValue("")
+			if id == "" {
+				return m, nil
+			}
+			m.loading = true
+			m.statusLine = "Asking..."
+			return m, tea.Batch(m.spinner.Tick, cmdChat(m.client, id, question))
+		}
+		var cmd tea.Cmd
+		m.chatInput, cmd = m.chatInput.Update(msg)
+		return m, cmd
 	}
 
 	if m.modal == modalConfirmDelete {
@@ -287,6 +323,17 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.statusLine = "Requesting retry..."
 		return m, tea.Batch(m.spinner.Tick, cmdRetry(m.client, id))
 
+	case "c":
+		id := m.selectedMeetingID()
+		if id == "" {
+			m.statusLine = "Select a meeting first to ask"
+			return m, nil
+		}
+		m.modal = modalChat
+		m.chatInput.SetValue("")
+		m.chatInput.Focus()
+		return m, nil
+
 	case "d":
 		if m.selectedMeetingID() == "" {
 			m.statusLine = "Select a meeting first to delete"
@@ -379,6 +426,12 @@ func (m *Model) syncViewportContent() {
 		b.WriteByte('\n')
 	} else {
 		b.WriteString("(Transcript is not available yet)\n")
+	}
+
+	if m.chatAnswer != "" {
+		b.WriteString("\n=== ANSWER ===\n")
+		b.WriteString(m.chatAnswer)
+		b.WriteByte('\n')
 	}
 
 	text := b.String()

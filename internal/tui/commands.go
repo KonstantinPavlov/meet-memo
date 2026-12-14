@@ -27,7 +27,11 @@ type (
 	fileAddedMsg      struct{ resp api.AddFileResponse }
 	retriedMsg        struct{ meetingID string }
 	deletedMsg        struct{ meetingID string }
-	errMsg            struct{ err error }
+	answerMsg         struct {
+		meetingID string
+		answer    string
+	}
+	errMsg struct{ err error }
 )
 
 func cmdLoadMe(c client.API) tea.Cmd {
@@ -112,6 +116,15 @@ func cmdDelete(c client.API, meetingID string) tea.Cmd {
 			return errMsg{err: err}
 		}
 		return deletedMsg{meetingID: meetingID}
+	}
+}
+func cmdChat(c client.API, meetingID, question string) tea.Cmd {
+	return func() tea.Msg {
+		answer, err := c.Chat(context.Background(), meetingID, question)
+		if err != nil {
+			return errMsg{err: err}
+		}
+		return answerMsg{meetingID: meetingID, answer: answer.Answer}
 	}
 }
 

@@ -23,6 +23,7 @@ type mockClient struct {
 	addFileFunc    func(ctx context.Context, meetingID, path string, part int) (api.AddFileResponse, error)
 	transcriptFunc func(ctx context.Context, id string) (string, error)
 	findFunc       func(ctx context.Context, keyword string) ([]api.Found, error)
+	chatFunc       func(ctx context.Context, meetingID, question string) (api.Answer, error)
 	retryFunc      func(ctx context.Context, meetingID string) error
 	deleteFunc     func(ctx context.Context, meetingID string) error
 }
@@ -88,6 +89,13 @@ func (m *mockClient) Delete(ctx context.Context, meetingID string) error {
 		return m.deleteFunc(ctx, meetingID)
 	}
 	return nil
+}
+
+func (m *mockClient) Chat(ctx context.Context, meetingID, question string) (api.Answer, error) {
+	if m.chatFunc != nil {
+		return m.chatFunc(ctx, meetingID, question)
+	}
+	return api.Answer{}, nil
 }
 
 func keyMsg(s string) tea.KeyMsg {
@@ -246,6 +254,29 @@ func TestCommands_Unit(t *testing.T) {
 		}
 		if _, ok := cmdDelete(errStub, "m-11")().(errMsg); !ok {
 			t.Fatal("expected errMsg on delete error")
+		}
+	})
+
+	t.Run("cmdChat_SuccessAndError", func(t *testing.T) {
+		var gotID, gotQuestion string
+		okStub := &mockClient{
+			chatFunc: func(_ context.Context, meetingID, question string) (api.Answer, error) {
+				gotID, gotQuestion = meetingID, question
+				return api.Answer{Answer: "Релиз в пятницу"}, nil
+			},
+		}
+		res, ok := cmdChat(okStub, "m-42", "Когда релиз?")().(answerMsg)
+		if !ok || res.meetingID != "m-42" || res.answer != "Релиз в пятницу" || gotID != "m-42" || gotQuestion != "Когда релиз?" {
+			t.Fatalf("unexpected chat result: %#v (id=%q, q=%q)", res, gotID, gotQuestion)
+		}
+
+		errStub := &mockClient{
+			chatFunc: func(context.Context, string, string) (api.Answer, error) {
+				return api.Answer{}, errors.New("chat failed")
+			},
+		}
+		if _, ok := cmdChat(errStub, "m-42", "Когда релиз?")().(errMsg); !ok {
+			t.Fatal("expected errMsg on chat error")
 		}
 	})
 }
@@ -482,6 +513,98 @@ func TestModel_RetryAndDelete_Unit(t *testing.T) {
 		}
 		if m.statusLine != "Deleted meeting m-2" {
 			t.Errorf("unexpected statusLine: %q", m.statusLine)
+		}
+	})
+}
+
+func TestModel_Chat_Unit(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+
+	t.Run("Chat_NoSelection", func(t *testing.T) {
+		m := NewModel(&mockClient{})
+		next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+		m = next.(Model)
+
+		next, cmd := m.Update(keyMsg("c"))
+		m = next.(Model)
+		if cmd != nil || m.modal != modalNone || !strings.Contains(m.statusLine, "Select a meeting first to ask") {
+			t.Fatalf("unexpected behavior on empty chat: modal=%v status=%q cmd=%v", m.modal, m.statusLine, cmd)
+		}
+	})
+
+	t.Run("Chat_ModalFlowRenderAndReset", func(t *testing.T) {
+		m := NewModel(&mockClient{})
+		next, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 35})
+		m = next.(Model)
+
+		next, _ = m.Update(listLoadedMsg{items: []api.ListItem{
+			{MeetingID: "m-1", Title: "Architecture Sync", Status: "completed", CreatedAt: now},
+			{MeetingID: "m-2", Title: "Other Sync", Status: "completed", CreatedAt: now},
+		}})
+		m = next.(Model)
+
+		next, _ = m.Update(cardLoadedMsg{
+			card: api.MeetingCard{MeetingID: "m-1", Title: "Architecture Sync", Status: "completed", CreatedAt: now},
+		})
+		m = next.(Model)
+
+		// 1. Открываем модалку чата (c) и закрываем по Esc
+		next, _ = m.Update(keyMsg("c"))
+		m = next.(Model)
+		if m.modal != modalChat {
+			t.Fatalf("expected modalChat, got %v", m.modal)
+		}
+		if !strings.Contains(m.View(), "ASK ABOUT: Architecture Sync") {
+			t.Error("expected chat modal header in View()")
+		}
+
+		next, _ = m.Update(keyMsg("esc"))
+		m = next.(Model)
+		if m.modal != modalNone {
+			t.Fatalf("expected modalNone after Esc, got %v", m.modal)
+		}
+
+		// 2. Открываем снова, пустой ввод (пробелы) по Enter не отправляет запрос
+		next, _ = m.Update(keyMsg("c"))
+		m = next.(Model)
+		next, _ = m.Update(keyMsg("   "))
+		m = next.(Model)
+		next, emptyCmd := m.Update(keyMsg("enter"))
+		m = next.(Model)
+		if m.modal != modalChat || emptyCmd != nil {
+			t.Fatalf("expected modalChat to stay open on empty question, got modal=%v cmd=%v", m.modal, emptyCmd)
+		}
+
+		// 3. Вводим вопрос и нажимаем Enter -> запускается команда чата
+		next, _ = m.Update(keyMsg("What DB?"))
+		m = next.(Model)
+		next, askCmd := m.Update(keyMsg("enter"))
+		m = next.(Model)
+		if m.modal != modalNone || !m.loading || askCmd == nil || m.statusLine != "Asking..." {
+			t.Fatalf("expected chat command, got modal=%v loading=%v status=%q", m.modal, m.loading, m.statusLine)
+		}
+
+		// 4. Приходит ответ answerMsg -> отображается во вьюпорте
+		next, _ = m.Update(answerMsg{meetingID: "m-1", answer: "We chose PostgreSQL."})
+		m = next.(Model)
+		if m.loading || m.chatAnswer != "We chose PostgreSQL." {
+			t.Fatalf("unexpected state after answerMsg: loading=%v answer=%q", m.loading, m.chatAnswer)
+		}
+		view := m.View()
+		if !strings.Contains(view, "=== ANSWER ===") || !strings.Contains(view, "We chose PostgreSQL.") {
+			t.Error("expected answer section in View()")
+		}
+
+		// 5. При переключении на другую встречу (cardLoadedMsg с другим ID) ответ сбрасывается
+		next, _ = m.Update(cardLoadedMsg{
+			card: api.MeetingCard{MeetingID: "m-2", Title: "Other Sync", Status: "completed", CreatedAt: now},
+		})
+		m = next.(Model)
+		if m.chatAnswer != "" {
+			t.Errorf("expected chatAnswer to reset on different meeting, got %q", m.chatAnswer)
+		}
+		if strings.Contains(m.View(), "=== ANSWER ===") {
+			t.Error("expected answer section to disappear for another meeting")
 		}
 	})
 }

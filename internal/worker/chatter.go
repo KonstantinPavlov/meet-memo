@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/auth"
@@ -39,7 +40,8 @@ func (h *Chatter) Chat(c *echo.Context) error {
 	if err != nil {
 		return h.writeError(c, &api.Fault{Code: "invalid_argument", Message: "meeting_id is required"})
 	}
-	if request.Question == "" {
+	question := strings.TrimSpace(request.Question)
+	if question == "" {
 		return h.writeError(c, &api.Fault{Code: "invalid_argument", Message: "question is required"})
 	}
 	ctx := c.Request().Context()
@@ -75,19 +77,19 @@ func (h *Chatter) Chat(c *echo.Context) error {
 		return h.writeError(c, err)
 	}
 	messages := make([]llm.Message, 0, len(history))
-	for _, message := range history {
-		messages = append(messages, llm.Message{Role: message.Role, Content: message.Content})
+	for i := len(history) -1; i >=0; i -- {
+		messages = append(messages, llm.Message{Role: history[i].Role, Content: history[i].Content})
 	}
 
-	h.Log.Info("chat request", "meeting_id", meetingID, "user_id", user.ID, "chars", len(request.Question), "history", len(messages))
-	answer, err := h.LLM.Answer(ctx, request.Question, []llm.Material{material}, messages)
+	h.Log.Info("chat request", "meeting_id", meetingID, "user_id", user.ID, "chars", len(question), "history", len(messages))
+	answer, err := h.LLM.Answer(ctx, question, []llm.Material{material}, messages)
 	if err != nil {
 		h.Log.Error("chat failed", "meeting_id", meetingID, "user_id", user.ID, "err", err)
 		return h.writeError(c, err)
 	}
 	h.Log.Info("chat response", "meeting_id", meetingID, "user_id", user.ID, "chars", len(answer.Text))
 
-	if err := h.Chats.Save(ctx, user.ID, meetingID, "user", request.Question); err != nil {
+	if err := h.Chats.Save(ctx, user.ID, meetingID, "user", question); err != nil {
 		return h.writeError(c, err)
 	}
 	if err := h.Chats.Save(ctx, user.ID, meetingID, "assistant", answer.Text); err != nil {
@@ -108,6 +110,8 @@ func (h *Chatter) writeError(c *echo.Context, err error) error {
 		status, code, message = fault.Status(), fault.Code, fault.Message
 	case errors.Is(err, auth.ErrUnautorized):
 		status, code, message = http.StatusUnauthorized, "unauthorized", "not authorized"
+	default:
+		h.Log.Error("chat error", "err", err)
 	}
 	c.Response().Header().Set("Content-Type", "application/json")
 	return c.JSON(status, api.ErrorBody{

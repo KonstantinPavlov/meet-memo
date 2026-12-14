@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -332,6 +333,10 @@ func (h *handler) chat(c *echo.Context) error {
 	var request api.ChatRequest
 
 	if err := json.NewDecoder(c.Request().Body).Decode(&request); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return writeError(c, &client.Error{Status: http.StatusRequestEntityTooLarge, Detail: api.ErrorDetail{Code: "payload_too_large", Message: "chat body too large"}})
+		}
 		return writeError(c, &api.Fault{Code: "invalid_argument", Message: "invalid request body"})
 	}
 	meetingID, err := uuid.Parse(request.MeetingID)
