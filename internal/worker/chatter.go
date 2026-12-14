@@ -77,7 +77,7 @@ func (h *Chatter) Chat(c *echo.Context) error {
 		return h.writeError(c, err)
 	}
 	messages := make([]llm.Message, 0, len(history))
-	for i := len(history) -1; i >=0; i -- {
+	for i := len(history) - 1; i >= 0; i-- {
 		messages = append(messages, llm.Message{Role: history[i].Role, Content: history[i].Content})
 	}
 

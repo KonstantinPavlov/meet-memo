@@ -96,7 +96,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case answerMsg:
 		m.loading = false
 		m.chatAnswer = msg.answer
-		m.statusLine = "Answer recieved"
+		m.statusLine = "Answer receieved"
 		m.syncViewportContent()
 
 	case deletedMsg:
