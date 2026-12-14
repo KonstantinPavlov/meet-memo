@@ -328,7 +328,7 @@ func (h *handler) chat(c *echo.Context) error {
 		return writeError(c, auth.ErrUnautorized)
 	}
 	r := c.Request()
-	r.Body = http.MaxBytesReader(c.Response(), r.Body, h.limits.MaxUploadBytes)
+	r.Body = http.MaxBytesReader(c.Response(), r.Body, h.limits.MaxChatBodyBytes)
 	var request api.ChatRequest
 
 	if err := json.NewDecoder(c.Request().Body).Decode(&request); err != nil {

@@ -5,14 +5,18 @@ package worker
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/catalog"
 	"github.com/KonstantinPavlov/meet-memo/internal/config"
 	"github.com/KonstantinPavlov/meet-memo/internal/domain"
@@ -22,6 +26,7 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/KonstantinPavlov/meet-memo/internal/pg"
 	"github.com/KonstantinPavlov/meet-memo/internal/speech"
+	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -46,6 +51,7 @@ func setupIntegrationEnv(t *testing.T) (*pg.Client, *memStore, catalog.MeetingSe
 	// Очищаем таблицы перед каждым тестом, чтобы очередь воркера была чистой
 	_, err := client.Exec(ctx, `
 		TRUNCATE TABLE 
+			meet_memo.chat_messages,
 			meet_memo.job_events,
 			meet_memo.summaries,
 			meet_memo.transcriptions,
@@ -441,4 +447,99 @@ func TestIntegration_Worker_IdempotentPartialTranscribe(t *testing.T) {
 	tr, err := meetingsRepo.Transcript(ctx, user.ID, card.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "Расшифровка chunk-0\n\nРасшифровка chunk-1", tr.Text)
+}
+
+func TestIntegration_Chatter_ChatFlow(t *testing.T) {
+	ctx := t.Context()
+	client, store, svc, jobsRepo, meetingsRepo := setupIntegrationEnv(t)
+	log := logger.New()
+	e := echo.New()
+	owner := identity.Identity{Source: "tg", ExternalID: "chatter-int-user"}
+	// 1. Создаем встречу и прогоняем пайплайн до completed, чтобы в БД были транскрипт и саммари
+	card, err := svc.Create(ctx, owner, catalog.Upload{
+		Title:    "Архитектурный разбор",
+		Filename: "arch.ogg",
+		Part:     -1,
+		Body:     bytes.NewReader([]byte("audio-payload")),
+	})
+	require.NoError(t, err)
+	proc := &Processor{
+		JobSource:     jobsRepo,
+		MeetingSource: meetingsRepo,
+		Store:         store,
+		Speech: &mockSpeech{
+			transcribeFn: func(_ context.Context, _ speech.File) (speech.Transcript, error) {
+				return speech.Transcript{
+					Text:     "Обсудили переход на Postgres и кэширование.",
+					Langugae: "ru",
+					Provider: "test-speech",
+				}, nil
+			},
+		},
+		LLM: &mockLLM{
+			summarizeFn: func(_ context.Context, mat llm.Material) (domain.Summary, error) {
+				return domain.Summary{
+					MeetingID: mat.MeetingID,
+					Text:      "Кратко: выбрали Postgres.",
+					Provider:  "test-llm",
+					Model:     "gpt-test",
+				}, nil
+			},
+		},
+		Log: log,
+	}
+	// Прогоняем 3 стадии: transcribe -> summarize -> close
+	for range 3 {
+		job, ok, claimErr := jobsRepo.Claim(ctx, "worker-1")
+		require.NoError(t, claimErr)
+		require.True(t, ok)
+		require.NoError(t, proc.Process(ctx, "worker-1", job))
+	}
+	// 2. Инициализируем Chatter с реальными репозиториями БД
+	var receivedHistories [][]llm.Message
+	chatter := &Chatter{
+		Users:    pg.NewUsersRepo(client, log),
+		Chats:    pg.NewChatRepo(client, log),
+		Meetings: meetingsRepo,
+		Log:      log,
+		LLM: &mockLLM{
+			answerFn: func(_ context.Context, question string, materials []llm.Material, history []llm.Message) (llm.Answer, error) {
+				require.Len(t, materials, 1)
+				assert.Equal(t, "Архитектурный разбор", materials[0].Title)
+				assert.Equal(t, "Обсудили переход на Postgres и кэширование.", materials[0].Transcript)
+				assert.Equal(t, "Кратко: выбрали Postgres.", materials[0].Summary)
+				receivedHistories = append(receivedHistories, history)
+				return llm.Answer{Text: "Ответ на: " + question}, nil
+			},
+		},
+	}
+	sendChat := func(id identity.Identity, meetingID, question string) (*httptest.ResponseRecorder, error) {
+		body, _ := json.Marshal(api.ChatRequest{MeetingID: meetingID, Question: question})
+		req := httptest.NewRequest(http.MethodPost, "/chat", bytes.NewReader(body))
+		req = req.WithContext(identity.With(ctx, id))
+		rec := httptest.NewRecorder()
+		err := chatter.Chat(e.NewContext(req, rec))
+		return rec, err
+	}
+	// 3. Первый вопрос: история в БД пуста, ответ сохраняется
+	rec1, err := sendChat(owner, card.ID.String(), "Какую БД выбрали?")
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, rec1.Code)
+	var ans1 api.Answer
+	require.NoError(t, json.Unmarshal(rec1.Body.Bytes(), &ans1))
+	assert.Equal(t, "Ответ на: Какую БД выбрали?", ans1.Answer)
+	assert.Equal(t, []string{card.ID.String()}, ans1.Sources)
+	require.Len(t, receivedHistories, 1)
+	assert.Empty(t, receivedHistories[0])
+	// 4. Второй вопрос: Chatter должен загрузить из БД 2 предыдущих сообщения и передать в LLM
+	rec2, err := sendChat(owner, card.ID.String(), "А что насчет кэша?")
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, rec2.Code)
+	require.Len(t, receivedHistories, 2)
+	assert.Len(t, receivedHistories[1], 2)
+	// 5. Запрос от другого пользователя к этой же встрече -> 404 Not Found
+	stranger := identity.Identity{Source: "tg", ExternalID: "stranger-user"}
+	rec3, err := sendChat(stranger, card.ID.String(), "Чужой вопрос")
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusNotFound, rec3.Code)
 }

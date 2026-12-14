@@ -30,7 +30,7 @@ const (
 	chatHistorySQL = `
 		SELECT role, content
 		FROM meet_memo.chat_messages
-		WHER user_id = $1 and meeting_id = $2
+		WHERE user_id = $1 and meeting_id = $2
 		ORDER BY created_at DESC
 		LIMIT $3`
 )
