@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,7 +29,7 @@ type pipelineHarness struct {
 	tgToken       string
 	internalToken string
 	gatewayURL    string
-	chatCalls     *int
+	chatCalls     *atomic.Int32
 }
 
 func (h pipelineHarness) clientFor(token, userID string) *client.Client {
@@ -52,12 +53,12 @@ func setupPipeline(t *testing.T, maxUpload, maxChat int64) pipelineHarness {
 	}
 
 	log := logger.NewWithLevel(logger.StrLevel("error").Level())
-	chatCalls := 0
+	var chatCalls atomic.Int32
 
 	// 1. Заглушка Worker для проверки сквозного маршрута /v1/chat -> /chat
 	workerMux := http.NewServeMux()
 	workerMux.HandleFunc("/chat", func(w http.ResponseWriter, r *http.Request) {
-		chatCalls++
+		chatCalls.Add(1)
 		if r.Header.Get(api.HeaderToken) != internalToken ||
 			r.Header.Get(api.HeaderUserSource) == "" ||
 			r.Header.Get(api.HeaderUserID) == "" {
@@ -268,17 +269,20 @@ var pipelineCases = []pipelineCase{
 			assert.Equal(t, m1.MeetingID, found[0].MeetingID)
 
 			// 1. Чат без meeting_id отклоняется каталогом с 400 invalid_argument
+			before := h.chatCalls.Load()
 			var apiErr *client.Error
 			_, err = cli.Chat(ctx, "", "Общий вопрос")
 			require.ErrorAs(t, err, &apiErr)
 			assert.Equal(t, http.StatusBadRequest, apiErr.Status)
 			assert.Equal(t, "invalid_argument", apiErr.Detail.Code)
+			assert.Equal(t, before, h.chatCalls.Load(), "no calls to worker with empty meeting_id")
 
 			// 2. Чат по встрече в статусе created отклоняется каталогом с 409 not_ready
 			_, err = cli.Chat(ctx, m1.MeetingID, "Какие задачи взяли в спринт?")
 			require.ErrorAs(t, err, &apiErr)
 			assert.Equal(t, http.StatusConflict, apiErr.Status)
 			assert.Equal(t, "not_ready", apiErr.Detail.Code)
+			assert.Equal(t, before, h.chatCalls.Load(), "no calls to worker if meeting is not ready")
 		},
 	},
 	{
