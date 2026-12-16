@@ -214,10 +214,10 @@ var pipelineCases = []pipelineCase{
 			require.NoError(t, err)
 
 			_, err = cli.AddFile(ctx, created.MeetingID, f, 1)
-			var apiErr *client.Error
+			var apiErr *api.Fault
 			require.ErrorAs(t, err, &apiErr)
-			assert.Equal(t, http.StatusConflict, apiErr.Status)
-			assert.Equal(t, "duplicate_file", apiErr.Detail.Code)
+			assert.Equal(t, http.StatusConflict, apiErr.Status())
+			assert.Equal(t, "duplicate_file", apiErr.Code)
 		},
 	},
 	{
@@ -230,10 +230,10 @@ var pipelineCases = []pipelineCase{
 			require.NoError(t, err)
 
 			_, err = cli.AddFile(ctx, created.MeetingID, tempAudio(t, "part1.ogg", "bytes-1"), 0)
-			var apiErr *client.Error
+			var apiErr *api.Fault
 			require.ErrorAs(t, err, &apiErr)
-			assert.Equal(t, http.StatusConflict, apiErr.Status)
-			assert.Equal(t, "position_taken", apiErr.Detail.Code)
+			assert.Equal(t, http.StatusConflict, apiErr.Status())
+			assert.Equal(t, "position_taken", apiErr.Code)
 		},
 	},
 	{
@@ -270,18 +270,18 @@ var pipelineCases = []pipelineCase{
 
 			// 1. Чат без meeting_id отклоняется каталогом с 400 invalid_argument
 			before := h.chatCalls.Load()
-			var apiErr *client.Error
+			var apiErr *api.Fault
 			_, err = cli.Chat(ctx, "", "Общий вопрос")
 			require.ErrorAs(t, err, &apiErr)
-			assert.Equal(t, http.StatusBadRequest, apiErr.Status)
-			assert.Equal(t, "invalid_argument", apiErr.Detail.Code)
+			assert.Equal(t, http.StatusBadRequest, apiErr.Status())
+			assert.Equal(t, "invalid_argument", apiErr.Code)
 			assert.Equal(t, before, h.chatCalls.Load(), "no calls to worker with empty meeting_id")
 
 			// 2. Чат по встрече в статусе created отклоняется каталогом с 409 not_ready
 			_, err = cli.Chat(ctx, m1.MeetingID, "Какие задачи взяли в спринт?")
 			require.ErrorAs(t, err, &apiErr)
-			assert.Equal(t, http.StatusConflict, apiErr.Status)
-			assert.Equal(t, "not_ready", apiErr.Detail.Code)
+			assert.Equal(t, http.StatusConflict, apiErr.Status())
+			assert.Equal(t, "not_ready", apiErr.Code)
 			assert.Equal(t, before, h.chatCalls.Load(), "no calls to worker if meeting is not ready")
 		},
 	},
@@ -298,10 +298,10 @@ var pipelineCases = []pipelineCase{
 
 			for _, other := range []*client.Client{cliStranger, tgSameExternalID} {
 				_, err := other.Get(ctx, created.MeetingID)
-				var apiErr *client.Error
+				var apiErr *api.Fault
 				require.ErrorAs(t, err, &apiErr)
-				assert.Equal(t, http.StatusNotFound, apiErr.Status)
-				assert.Equal(t, "not_found", apiErr.Detail.Code)
+				assert.Equal(t, http.StatusNotFound, apiErr.Status())
+				assert.Equal(t, "not_found", apiErr.Code)
 			}
 		},
 	},
@@ -315,10 +315,10 @@ var pipelineCases = []pipelineCase{
 			require.NoError(t, err)
 
 			err = cli.Retry(ctx, created.MeetingID)
-			var apiErr *client.Error
+			var apiErr *api.Fault
 			require.ErrorAs(t, err, &apiErr)
-			assert.Equal(t, http.StatusConflict, apiErr.Status)
-			assert.Equal(t, "retry_not_allowed", apiErr.Detail.Code)
+			assert.Equal(t, http.StatusConflict, apiErr.Status())
+			assert.Equal(t, "retry_not_allowed", apiErr.Code)
 		},
 	},
 	{
@@ -333,9 +333,9 @@ var pipelineCases = []pipelineCase{
 			require.NoError(t, cli.Delete(ctx, created.MeetingID))
 
 			_, err = cli.Get(ctx, created.MeetingID)
-			var apiErr *client.Error
+			var apiErr *api.Fault
 			require.ErrorAs(t, err, &apiErr)
-			assert.Equal(t, http.StatusNotFound, apiErr.Status)
+			assert.Equal(t, http.StatusNotFound, apiErr.Status())
 		},
 	},
 }
@@ -353,54 +353,54 @@ func TestIntegration_ClientGatewayCatalog_RoutingAndTransportErrors(t *testing.T
 	h := setupPipeline(t, 64, 64)
 	ctx := t.Context()
 
-	var apiErr *client.Error
+	var apiErr *api.Fault
 
 	t.Run("invalid bearer token returns 401 unauthorized", func(t *testing.T) {
 		c := h.clientFor("bad-token", "u1")
 		_, err := c.Me(ctx)
 		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusUnauthorized, apiErr.Status)
-		assert.Equal(t, "unauthorized", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusUnauthorized, apiErr.Status())
+		assert.Equal(t, "unauthorized", apiErr.Code)
 	})
 
 	t.Run("missing X-User-ID returns 401 invalid_argument", func(t *testing.T) {
 		c := h.clientFor(h.cliToken, "")
 		_, err := c.Me(ctx)
 		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusUnauthorized, apiErr.Status)
-		assert.Equal(t, "invalid_argument", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusUnauthorized, apiErr.Status())
+		assert.Equal(t, "invalid_argument", apiErr.Code)
 	})
 
 	t.Run("unmatched gateway prefix returns 404 not_found", func(t *testing.T) {
 		c := client.New(h.gatewayURL, "/v2", h.cliToken, "u1", 5*time.Second)
 		_, err := c.Me(ctx)
 		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusNotFound, apiErr.Status)
-		assert.Equal(t, "not_found", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusNotFound, apiErr.Status())
+		assert.Equal(t, "not_found", apiErr.Code)
 	})
 
 	t.Run("invalid meeting UUID returns 404 not_found", func(t *testing.T) {
 		c := h.clientFor(h.cliToken, "u1")
 		_, err := c.Get(ctx, "not-a-uuid")
 		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusNotFound, apiErr.Status)
-		assert.Equal(t, "not_found", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusNotFound, apiErr.Status())
+		assert.Equal(t, "not_found", apiErr.Code)
 	})
 
 	t.Run("upload exceeding MaxUploadBytes is rejected", func(t *testing.T) {
 		c := h.clientFor(h.cliToken, "u1")
 		_, err := c.Create(ctx, tempAudio(t, "huge.ogg", string(make([]byte, 256))), "Big")
 		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusRequestEntityTooLarge, apiErr.Status)
-		assert.Equal(t, "file_too_large", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusRequestEntityTooLarge, apiErr.Status())
+		assert.Equal(t, "file_too_large", apiErr.Code)
 	})
 
 	t.Run("chat exceeding MaxChatBodyBytes is rejected", func(t *testing.T) {
 		c := h.clientFor(h.cliToken, "u1")
 		_, err := c.Chat(ctx, "", string(make([]byte, 256)))
 		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusRequestEntityTooLarge, apiErr.Status)
-		assert.Equal(t, "payload_too_large", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusRequestEntityTooLarge, apiErr.Status())
+		assert.Equal(t, "payload_too_large", apiErr.Code)
 	})
 
 	t.Run("unavailable upstream returns 502 bad_gateway", func(t *testing.T) {
@@ -430,8 +430,8 @@ func TestIntegration_ClientGatewayCatalog_RoutingAndTransportErrors(t *testing.T
 		c := client.New(gw.URL, "/v1", "tok", "u1", 2*time.Second)
 		_, err = c.Me(ctx)
 		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusBadGateway, apiErr.Status)
-		assert.Equal(t, "bad_gateway", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusBadGateway, apiErr.Status())
+		assert.Equal(t, "bad_gateway", apiErr.Code)
 	})
 
 	t.Run("slow upstream returns 504 gateway_timeout", func(t *testing.T) {
@@ -463,7 +463,7 @@ func TestIntegration_ClientGatewayCatalog_RoutingAndTransportErrors(t *testing.T
 		c := client.New(gw.URL, "/v1", "tok", "u1", 2*time.Second)
 		_, err = c.Me(ctx)
 		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusGatewayTimeout, apiErr.Status)
-		assert.Equal(t, "gateway_timeout", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusGatewayTimeout, apiErr.Status())
+		assert.Equal(t, "gateway_timeout", apiErr.Code)
 	})
 }
