@@ -131,7 +131,7 @@ func TestIntegration_Worker_FullPipeline(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, err = svc.Add(ctx, owner, card.ID, catalog.Upload{
+	_, _, err = svc.Add(ctx, owner, card.ID, catalog.Upload{
 		Filename: "part1.ogg",
 		Part:     -1,
 		Body:     bytes.NewReader([]byte("audio-chunk-1")),
@@ -381,7 +381,7 @@ func TestIntegration_Worker_IdempotentPartialTranscribe(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, err = svc.Add(ctx, owner, card.ID, catalog.Upload{
+	_, _, err = svc.Add(ctx, owner, card.ID, catalog.Upload{
 		Filename: "part1.ogg",
 		Part:     -1,
 		Body:     bytes.NewReader([]byte("chunk-1")),
