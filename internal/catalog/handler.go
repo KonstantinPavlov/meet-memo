@@ -239,28 +239,17 @@ func (h *handler) add(c *echo.Context) error {
 	if err != nil {
 		return writeError(c, err)
 	}
-	meeting, err := h.service.Add(c.Request().Context(), identity, meetingID, upload)
+	meeting, added, err := h.service.Add(c.Request().Context(), identity, meetingID, upload)
 	if err != nil {
 		return writeError(c, err)
 	}
 
 	resp := api.AddFileResponse{
 		MeetingID: meeting.ID.String(),
+		FileID:    added.ID.String(),
+		Position:  added.Position,
 	}
-	var added *domain.MeetingFile
-	for i := range meeting.Files {
-		file := meeting.Files[i]
-		if added == nil || file.CreatedAt.After(added.CreatedAt) {
-			added = &file
-		}
-	}
-	if added != nil {
-		resp.FileID = added.ID.String()
-		resp.Position = added.Position
-		h.log.Info("file added", "meeting_id", resp.MeetingID, "file_id", resp.FileID, "file", added.OriginalFileName, "size_bytes", added.SizeBytes)
-	} else {
-		h.log.Info("file added", "meeting_id", resp.MeetingID)
-	}
+	h.log.Info("file added", "meeting_id", resp.MeetingID, "file_id", resp.FileID, "file", added.OriginalFileName, "size_bytes", added.SizeBytes)
 	return c.JSON(http.StatusCreated, resp)
 }
 

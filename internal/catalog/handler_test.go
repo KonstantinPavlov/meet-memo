@@ -27,7 +27,7 @@ type stubService struct {
 	listFn   func(ctx context.Context, id identity.Identity, page Page) ([]domain.Meeting, error)
 	getFn    func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) (domain.Meeting, error)
 	createFn func(ctx context.Context, id identity.Identity, upload Upload) (domain.Meeting, error)
-	addFn    func(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, error)
+	addFn    func(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, domain.MeetingFile, error)
 	retryFn  func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error
 	deleteFn func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error
 	findFn   func(ctx context.Context, id identity.Identity, query string, limit int) ([]domain.Meeting, error)
@@ -45,7 +45,7 @@ func (s *stubService) Get(ctx context.Context, id identity.Identity, meetingID u
 func (s *stubService) Create(ctx context.Context, id identity.Identity, upload Upload) (domain.Meeting, error) {
 	return s.createFn(ctx, id, upload)
 }
-func (s *stubService) Add(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, error) {
+func (s *stubService) Add(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, domain.MeetingFile, error) {
 	return s.addFn(ctx, id, meetingID, upload)
 }
 func (s *stubService) Retry(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error {
@@ -321,23 +321,15 @@ func TestWriteFaultHandler(t *testing.T) {
 
 func TestHandler_add(t *testing.T) {
 	e := echo.New()
-	mID := uuid.New()
-	oldFileID := uuid.New()
+	mID := uuid.New()	
 	newFileID := uuid.New()
-	now := time.Now().UTC()
-
+	
 	h := handler{
 		limits: Limits{MaxUploadBytes: 1024},
 		log:    logger.New(),
 		service: &stubService{
-			addFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, error) {
-				return domain.Meeting{
-					ID: mID,
-					Files: []domain.MeetingFile{
-						{ID: oldFileID, Position: 0, CreatedAt: now.Add(-time.Hour)},
-						{ID: newFileID, Position: 1, CreatedAt: now},
-					},
-				}, nil
+			addFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, domain.MeetingFile, error) {
+				return domain.Meeting{ID: mID,},domain.MeetingFile{ID: newFileID, Position: 1}, nil
 			},
 		},
 	}

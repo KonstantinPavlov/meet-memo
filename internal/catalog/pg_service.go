@@ -166,18 +166,18 @@ func (s *PgMeetingService) Create(ctx context.Context, id identity.Identity, upl
 	return meeting, nil
 }
 
-func (s *PgMeetingService) Add(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, error) {
+func (s *PgMeetingService) Add(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, domain.MeetingFile, error) {
 	user, err := s.usersRepo.Ensure(ctx, id)
 	if err != nil {
-		return domain.Meeting{}, err
+		return domain.Meeting{}, domain.MeetingFile{}, err
 	}
 
 	existing, err := s.meetingsRepo.Get(ctx, user.ID, meetingID)
 	if err != nil {
-		return domain.Meeting{}, err
+		return domain.Meeting{}, domain.MeetingFile{}, err
 	}
 	if err := validateUploadConstraints(existing.Files, upload.Checksum, upload.Part); err != nil {
-		return domain.Meeting{}, err
+		return domain.Meeting{}, domain.MeetingFile{}, err
 	}
 
 	fileID := uuid.New()
@@ -185,7 +185,7 @@ func (s *PgMeetingService) Add(ctx context.Context, id identity.Identity, meetin
 
 	checksum, writtenSize, err := saveFileToStore(ctx, s.store, storageKey, upload)
 	if err != nil {
-		return domain.Meeting{}, err
+		return domain.Meeting{}, domain.MeetingFile{}, err
 	}
 
 	newFile := domain.NewFile{
@@ -198,12 +198,17 @@ func (s *PgMeetingService) Add(ctx context.Context, id identity.Identity, meetin
 		StorageKey:       storageKey,
 	}
 
-	if _, err := s.meetingsRepo.AddFile(ctx, user.ID, meetingID, newFile); err != nil {
+	added, err := s.meetingsRepo.AddFile(ctx, user.ID, meetingID, newFile)
+	if err != nil {
 		compensateDelete(ctx, s.store, s.log, storageKey)
-		return domain.Meeting{}, err
+		return domain.Meeting{}, domain.MeetingFile{}, err
+	}
+	meeting, err := s.Get(ctx, id, meetingID)
+	if err != nil {
+		return domain.Meeting{}, domain.MeetingFile{}, err
 	}
 
-	return s.Get(ctx, id, meetingID)
+	return meeting, added, nil
 }
 
 func (s *PgMeetingService) Retry(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error {

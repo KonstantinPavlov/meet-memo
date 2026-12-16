@@ -181,13 +181,14 @@ func TestMemoryMeetingService_Add_And_Duplicates(t *testing.T) {
 	assert.NoError(t, err)
 
 	t.Run("adds second part successfully", func(t *testing.T) {
-		updated, err := svc.Add(ctx, id, m.ID, Upload{
+		updated, added, err := svc.Add(ctx, id, m.ID, Upload{
 			Filename: "part2.mp3",
 			Part:     -1, // автопозиция -> 1
 			Body:     bytes.NewReader(part2),
 		})
 		assert.NoError(t, err)
 		assert.Len(t, updated.Files, 2)
+		assert.Equal(t, updated.Files[1].ID, added.ID)
 		assert.Equal(t, 1, updated.Files[1].Position)
 		assert.Equal(t, sha256Hex(part2), updated.Files[1].Checksum)
 		assert.Len(t, store.objects, 2)
@@ -195,7 +196,7 @@ func TestMemoryMeetingService_Add_And_Duplicates(t *testing.T) {
 
 	t.Run("rejects duplicate file by sha256", func(t *testing.T) {
 		// Даже если Checksum в Upload не передан, сервис посчитает его при чтении и сделает откат
-		_, err := svc.Add(ctx, id, m.ID, Upload{
+		_, _, err := svc.Add(ctx, id, m.ID, Upload{
 			Filename: "part1_copy.mp3",
 			Part:     5,
 			Body:     bytes.NewReader(part1),
@@ -207,7 +208,7 @@ func TestMemoryMeetingService_Add_And_Duplicates(t *testing.T) {
 	})
 
 	t.Run("rejects taken position", func(t *testing.T) {
-		_, err := svc.Add(ctx, id, m.ID, Upload{
+		_, _, err := svc.Add(ctx, id, m.ID, Upload{
 			Filename: "part3.mp3",
 			Part:     0, // позиция 0 уже занята
 			Body:     bytes.NewReader([]byte("unique third audio")),
@@ -232,7 +233,7 @@ func TestMemoryMeetingService_Delete(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	m, err = svc.Add(ctx, owner, m.ID, Upload{
+	m, _, err = svc.Add(ctx, owner, m.ID, Upload{
 		Filename: "2.mp3",
 		Part:     1,
 		Body:     bytes.NewReader([]byte("file-2")),

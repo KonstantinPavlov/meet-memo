@@ -286,7 +286,7 @@ func TestPgMeetingService_Add(t *testing.T) {
 		}
 
 		svc := NewPgMeetingService(store, pgMock, logger.New())
-		_, err := svc.Add(ctx, id, meetingID, Upload{
+		_, _, err := svc.Add(ctx, id, meetingID, Upload{
 			Filename: "copy.mp3",
 			Checksum: "same-hash",
 			Part:     1,
@@ -323,7 +323,7 @@ func TestPgMeetingService_Add(t *testing.T) {
 		}
 
 		svc := NewPgMeetingService(store, pgMock, logger.New())
-		m, err := svc.Add(ctx, id, meetingID, Upload{
+		m, added, err := svc.Add(ctx, id, meetingID, Upload{
 			Filename: "part2.mp3",
 			Part:     1,
 			Body:     bytes.NewReader([]byte("part 2 bytes")),
@@ -331,6 +331,7 @@ func TestPgMeetingService_Add(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Equal(t, meetingID, m.ID)
+		assert.Equal(t, 1, added.Position)
 		assert.Equal(t, string(domain.StatusCreated), m.Status)
 		assert.Len(t, store.objects, 1)
 	})

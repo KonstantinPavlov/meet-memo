@@ -159,16 +159,16 @@ func (s *MemoryMeetingService) Create(ctx context.Context, id identity.Identity,
 	return res, nil
 }
 
-func (s *MemoryMeetingService) Add(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, error) {
+func (s *MemoryMeetingService) Add(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, domain.MeetingFile, error) {
 	s.mu.RLock()
 	m, ok := s.meetings[meetingID]
 	if !ok || s.owners[meetingID] != ownerKey(id) {
 		s.mu.RUnlock()
-		return domain.Meeting{}, api.NotFound()
+		return domain.Meeting{}, domain.MeetingFile{}, api.NotFound()
 	}
 	if err := validateUploadConstraints(m.Files, upload.Checksum, upload.Part); err != nil {
 		s.mu.RUnlock()
-		return domain.Meeting{}, err
+		return domain.Meeting{}, domain.MeetingFile{}, err
 	}
 	s.mu.RUnlock()
 
@@ -176,7 +176,7 @@ func (s *MemoryMeetingService) Add(ctx context.Context, id identity.Identity, me
 	storageKey := buildStorageKey(fileID, upload.Filename)
 	checksum, writtenSize, err := saveFileToStore(ctx, s.store, storageKey, upload)
 	if err != nil {
-		return domain.Meeting{}, err
+		return domain.Meeting{}, domain.MeetingFile{}, err
 	}
 
 	s.mu.Lock()
@@ -185,7 +185,7 @@ func (s *MemoryMeetingService) Add(ctx context.Context, id identity.Identity, me
 	m, ok = s.meetings[meetingID]
 	if !ok || s.owners[meetingID] != ownerKey(id) {
 		compensateDelete(ctx, s.store, s.log, storageKey)
-		return domain.Meeting{}, api.NotFound()
+		return domain.Meeting{}, domain.MeetingFile{}, api.NotFound()
 	}
 
 	pos := upload.Part
@@ -195,10 +195,9 @@ func (s *MemoryMeetingService) Add(ctx context.Context, id identity.Identity, me
 
 	if err := validateUploadConstraints(m.Files, checksum, pos); err != nil {
 		compensateDelete(ctx, s.store, s.log, storageKey)
-		return domain.Meeting{}, err
+		return domain.Meeting{}, domain.MeetingFile{}, err
 	}
-
-	m.Files = append(slices.Clone(m.Files), domain.MeetingFile{
+	added := domain.MeetingFile{
 		ID:               fileID,
 		MeetingID:        meetingID,
 		Position:         pos,
@@ -208,9 +207,11 @@ func (s *MemoryMeetingService) Add(ctx context.Context, id identity.Identity, me
 		Checksum:         checksum,
 		StorageKey:       storageKey,
 		CreatedAt:        time.Now().UTC(),
-	})
+	}
+
+	m.Files = append(slices.Clone(m.Files), added)
 	s.meetings[meetingID] = m
-	return cloneMeeting(m), nil
+	return cloneMeeting(m), added, nil
 }
 
 func (s *MemoryMeetingService) Retry(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error {

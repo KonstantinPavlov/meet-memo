@@ -79,16 +79,18 @@ var contractCases = []contractCase{
 			assert.Len(t, m.Files, 1)
 			assert.Equal(t, 0, m.Files[0].Position)
 
-			m, err = svc.Add(ctx, id, m.ID, Upload{
+			var added domain.MeetingFile
+			m, added, err = svc.Add(ctx, id, m.ID, Upload{
 				Filename: "part2.ogg",
 				Part:     2,
 				Body:     bytes.NewReader([]byte("part 2")),
 			})
 			assert.NoError(t, err)
+			assert.Equal(t, 2, added.Position)
 			assert.Len(t, m.Files, 2)
 			assert.Equal(t, 2, m.Files[1].Position)
 
-			m, err = svc.Add(ctx, id, m.ID, Upload{
+			m, _, err = svc.Add(ctx, id, m.ID, Upload{
 				Filename: "part3.ogg",
 				Part:     -1,
 				Body:     bytes.NewReader([]byte("part 3")),
@@ -108,7 +110,7 @@ var contractCases = []contractCase{
 				Body:     bytes.NewReader([]byte("part 1")),
 			})
 			assert.NoError(t, err)
-			m, err = svc.Add(ctx, id, m.ID, Upload{
+			_, _, err = svc.Add(ctx, id, m.ID, Upload{
 				Filename: "part2.ogg",
 				Part:     2,
 				Body:     bytes.NewReader([]byte("part 1")),
@@ -128,7 +130,7 @@ var contractCases = []contractCase{
 				Body:     bytes.NewReader([]byte("part 1")),
 			})
 			assert.NoError(t, err)
-			m, err = svc.Add(ctx, id, m.ID, Upload{
+			_,_, err = svc.Add(ctx, id, m.ID, Upload{
 				Filename: "part2.ogg",
 				Part:     0,
 				Body:     bytes.NewReader([]byte("part 2")),
