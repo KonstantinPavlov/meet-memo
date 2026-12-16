@@ -60,7 +60,7 @@ func setupPipeline(t *testing.T, maxUpload, maxChat int64) pipelineHarness {
 		chatCalls++
 		if r.Header.Get(api.HeaderToken) != internalToken ||
 			r.Header.Get(api.HeaderUserSource) == "" ||
-			r.Header.Get(api.HeaderUserSource) == "" {
+			r.Header.Get(api.HeaderUserID) == "" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
