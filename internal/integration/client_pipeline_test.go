@@ -58,12 +58,18 @@ func setupPipeline(t *testing.T, maxUpload, maxChat int64) pipelineHarness {
 	workerMux := http.NewServeMux()
 	workerMux.HandleFunc("/chat", func(w http.ResponseWriter, r *http.Request) {
 		chatCalls++
-		assert.Equal(t, internalToken, r.Header.Get(api.HeaderToken))
-		assert.NotEmpty(t, r.Header.Get(api.HeaderUserSource))
-		assert.NotEmpty(t, r.Header.Get(api.HeaderUserID))
+		if r.Header.Get(api.HeaderToken) != internalToken ||
+			r.Header.Get(api.HeaderUserSource) == "" ||
+			r.Header.Get(api.HeaderUserSource) == "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 
 		var req api.ChatRequest
-		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(api.Answer{
@@ -381,14 +387,16 @@ func TestIntegration_ClientGatewayCatalog_RoutingAndTransportErrors(t *testing.T
 		c := h.clientFor(h.cliToken, "u1")
 		_, err := c.Create(ctx, tempAudio(t, "huge.ogg", string(make([]byte, 256))), "Big")
 		require.ErrorAs(t, err, &apiErr)
-		assert.Contains(t, []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge}, apiErr.Status)
+		assert.Equal(t, http.StatusRequestEntityTooLarge, apiErr.Status)
+		assert.Equal(t, "file_too_large", apiErr.Detail.Code)
 	})
 
 	t.Run("chat exceeding MaxChatBodyBytes is rejected", func(t *testing.T) {
 		c := h.clientFor(h.cliToken, "u1")
 		_, err := c.Chat(ctx, "", string(make([]byte, 256)))
 		require.ErrorAs(t, err, &apiErr)
-		assert.Contains(t, []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge}, apiErr.Status)
+		assert.Equal(t, http.StatusRequestEntityTooLarge, apiErr.Status)
+		assert.Equal(t, "payload_too_large", apiErr.Detail.Code)
 	})
 
 	t.Run("unavailable upstream returns 502 bad_gateway", func(t *testing.T) {
