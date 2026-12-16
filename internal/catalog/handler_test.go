@@ -321,15 +321,15 @@ func TestWriteFaultHandler(t *testing.T) {
 
 func TestHandler_add(t *testing.T) {
 	e := echo.New()
-	mID := uuid.New()	
+	mID := uuid.New()
 	newFileID := uuid.New()
-	
+
 	h := handler{
 		limits: Limits{MaxUploadBytes: 1024},
 		log:    logger.New(),
 		service: &stubService{
 			addFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, domain.MeetingFile, error) {
-				return domain.Meeting{ID: mID,},domain.MeetingFile{ID: newFileID, Position: 1}, nil
+				return domain.Meeting{ID: mID}, domain.MeetingFile{ID: newFileID, Position: 1}, nil
 			},
 		},
 	}

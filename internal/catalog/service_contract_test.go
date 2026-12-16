@@ -130,7 +130,7 @@ var contractCases = []contractCase{
 				Body:     bytes.NewReader([]byte("part 1")),
 			})
 			assert.NoError(t, err)
-			_,_, err = svc.Add(ctx, id, m.ID, Upload{
+			_, _, err = svc.Add(ctx, id, m.ID, Upload{
 				Filename: "part2.ogg",
 				Part:     0,
 				Body:     bytes.NewReader([]byte("part 2")),
