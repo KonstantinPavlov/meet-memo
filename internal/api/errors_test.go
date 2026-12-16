@@ -113,7 +113,7 @@ func TestFault_Status(t *testing.T) {
 			want: http.StatusInternalServerError,
 		},
 		{
-			name: "HttpStatus ovverides code",
+			name: "HTTPStatus overrides code",
 			code: "invalid_response",
 			status: http.StatusUnprocessableEntity,
 			want: http.StatusUnprocessableEntity,

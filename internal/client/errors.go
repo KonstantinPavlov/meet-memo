@@ -37,10 +37,10 @@ func parseError(resp *http.Response) error {
 	}
 }
 
-func invalidResponse(stausCode int) *api.Fault {
+func invalidResponse(statusCode int) *api.Fault {
 	return &api.Fault{
 		Code:       "invalid_response",
-		Message:    fmt.Sprintf("gateway response %d", stausCode),
-		HTTPStatus: stausCode,
+		Message:    fmt.Sprintf("gateway response %d", statusCode),
+		HTTPStatus: statusCode,
 	}
 }
