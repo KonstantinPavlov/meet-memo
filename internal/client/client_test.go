@@ -1,4 +1,4 @@
-package client_test
+package client
 
 import (
 	"context"
@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
-	"github.com/KonstantinPavlov/meet-memo/internal/client"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -31,7 +30,7 @@ func TestClient_NewAndWithUser(t *testing.T) {
 	defer srv.Close()
 
 	// Проверяем нормализацию слэшей и дефолтный basePath ("/v1")
-	c1 := client.New(srv.URL+"/", "  ", "secret-tok", "user-1", 0)
+	c1 := New(srv.URL+"/", "  ", "secret-tok", "user-1", 0)
 	c2 := c1.WithUser("user-2")
 
 	user, err := c2.Me(context.Background())
@@ -99,7 +98,7 @@ func TestClient_ReadMethods(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := client.New(srv.URL, "/custom/", "tok", "", 5*time.Second)
+	c := New(srv.URL, "/custom/", "tok", "", 5*time.Second)
 	ctx := context.Background()
 
 	t.Run("Me", func(t *testing.T) {
@@ -150,7 +149,7 @@ func TestClient_ReadMethods(t *testing.T) {
 func TestClient_MutationsAndChat(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/chat":			
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/chat":
 			assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 			var req api.ChatRequest
 			assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
@@ -174,7 +173,7 @@ func TestClient_MutationsAndChat(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := client.New(srv.URL, "", "tok", "u-1", 5*time.Second)
+	c := New(srv.URL, "", "tok", "u-1", 5*time.Second)
 	ctx := context.Background()
 
 	t.Run("Chat", func(t *testing.T) {
@@ -240,7 +239,7 @@ func TestClient_UploadMethods(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := client.New(srv.URL, "", "tok", "u-1", 5*time.Second)
+	c := New(srv.URL, "", "tok", "u-1", 5*time.Second)
 	ctx := context.Background()
 
 	t.Run("Create", func(t *testing.T) {
@@ -289,32 +288,32 @@ func TestClient_ErrorResponses(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := client.New(srv.URL, "", "tok", "u-1", 5*time.Second)
+	c := New(srv.URL, "", "tok", "u-1", 5*time.Second)
 	ctx := context.Background()
 
 	t.Run("structured api error", func(t *testing.T) {
 		_, err := c.Get(ctx, "json-error")
-		var apiErr *client.Error
+		var apiErr *api.Fault
 		assert.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusBadRequest, apiErr.Status)
-		assert.Equal(t, "invalid_argument", apiErr.Detail.Code)
-		assert.Equal(t, "limit must be positive", apiErr.Detail.Message)
+		assert.Equal(t, http.StatusBadRequest, apiErr.Status())
+		assert.Equal(t, "invalid_argument", apiErr.Code)
+		assert.Equal(t, "limit must be positive", apiErr.Message)
 	})
 
 	t.Run("non-json error fallback", func(t *testing.T) {
 		_, err := c.Get(ctx, "plain-error")
-		var apiErr *client.Error
+		var apiErr *api.Fault
 		assert.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusBadGateway, apiErr.Status)
-		assert.Equal(t, "invalid_response", apiErr.Detail.Code)
-		assert.Equal(t, "gateway reponse 502", apiErr.Detail.Message)
+		assert.Equal(t, http.StatusBadGateway, apiErr.Status())
+		assert.Equal(t, "invalid_response", apiErr.Code)
+		assert.Equal(t, "gateway response 502", apiErr.Message)
 	})
 
 	t.Run("json error without code fallback", func(t *testing.T) {
 		_, err := c.Get(ctx, "empty-code-error")
-		var apiErr *client.Error
+		var apiErr *api.Fault
 		assert.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusUnprocessableEntity, apiErr.Status)
-		assert.Equal(t, "invalid_response", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusUnprocessableEntity, apiErr.Status())
+		assert.Equal(t, "invalid_response", apiErr.Code)
 	})
 }

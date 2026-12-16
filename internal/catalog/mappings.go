@@ -8,15 +8,13 @@ import (
 	"strings"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
-	"github.com/KonstantinPavlov/meet-memo/internal/client"
 	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/labstack/echo/v5"
 )
 
 func writeFault(w http.ResponseWriter, err error) {
 	var (
-		fault    *Fault
-		apiErr   *client.Error
+		fault    *api.Fault
 		tooLarge *http.MaxBytesError
 	)
 	var status int
@@ -25,9 +23,6 @@ func writeFault(w http.ResponseWriter, err error) {
 	case errors.As(err, &fault):
 		status = fault.Status()
 		detail = api.ErrorDetail{Code: fault.Code, Message: fault.Message, Details: fault.Details}
-	case errors.As(err, &apiErr):
-		status = apiErr.Status
-		detail = apiErr.Detail
 	case errors.As(err, &tooLarge):
 		status = http.StatusRequestEntityTooLarge
 		detail = api.ErrorDetail{Code: "file_too_large", Message: "file is too large"}
@@ -42,7 +37,7 @@ func writeFault(w http.ResponseWriter, err error) {
 		detail = api.ErrorDetail{Code: "internal", Message: "internal server error"}
 	}
 
-	w.Header().Set("Contetn-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(api.ErrorBody{Error: detail})
 }
@@ -63,21 +58,21 @@ func createUpload(r *http.Request, limit int64) (Upload, error) {
 		Body:        r.Body,
 	}
 	if u.Filename == "" {
-		return Upload{}, &client.Error{Status: 400, Detail: api.ErrorDetail{Code: "invalid_argument", Message: "filename not specified"}}
+		return Upload{}, &api.Fault{Code: "invalid_argument", Message: "filename not specified"}
 	}
 	if len(u.Title) > 200 {
-		return Upload{}, &client.Error{Status: 400, Detail: api.ErrorDetail{Code: "invalid_argument", Message: "title is more than 200 symbols"}}
+		return Upload{}, &api.Fault{Code: "invalid_argument", Message: "title is more than 200 symbols"}
 	}
 	if !api.AllowedMediaType(u.ContentType) {
-		return Upload{}, &client.Error{Status: 415, Detail: api.ErrorDetail{Code: "unsupported_media_type", Message: "file type is not supported"}}
+		return Upload{}, &api.Fault{Code: "unsupported_media_type", Message: "file type is not supported"}
 	}
 	if r.ContentLength > limit {
-		return Upload{}, &client.Error{Status: 413, Detail: api.ErrorDetail{Code: "file_too_large", Message: "file too large"}}
+		return Upload{}, &api.Fault{Code: "file_too_large", Message: "file too large"}
 	}
 	if raw := r.Header.Get(api.HeaderPart); raw != "" {
 		part, err := strconv.Atoi(raw)
 		if err != nil || part < 0 {
-			return Upload{}, &client.Error{Status: 400, Detail: api.ErrorDetail{Code: "invalid_argument", Message: "invalid part number"}}
+			return Upload{}, &api.Fault{Code: "invalid_argument", Message: "invalid part number"}
 		}
 		u.Part = part
 	}

@@ -1,0 +1,42 @@
+app:
+  log_level: debug
+  shutdown_grace: 30s
+server:
+  addr: :8082
+auth:
+  token: dev-internal-token
+
+storage:
+  #kind: local
+  kind: minio 
+  local_path: "./.storage"
+  s3:
+    endpoint: host.docker.internal:9000
+    access_key: minioadmin
+    secret_key: minioadmin
+    bucket: "meet-memo"
+    auto_create_bucket: true
+
+datasource:
+  #kind: memory # pg
+  kind: pg # pg
+  pg:
+    dsn: postgres://admin:admin123@host.docker.internal:5432/meetmemo?sslmode=disable
+    max_conns: 10
+    auto_migrate: true
+
+worker:
+  poll_interval: 500ms
+  start_delay: 1s
+  lease: 5m
+  concurrency: 2
+
+providers:
+  speech:
+    kind: stub
+    timeout: 60s
+    delay: 15s
+  llm:
+    kind: stub
+    timeout: 30s
+    delay: 20s

@@ -1,8 +1,11 @@
 package catalog
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/auth"
@@ -26,6 +29,7 @@ const (
 
 type handler struct {
 	service MeetingService
+	worker  *client.WorkerClient
 	log     *logger.Logger
 	limits  Limits
 }
@@ -41,7 +45,7 @@ func intParam(c *echo.Context, name string, fallback int) (int, error) {
 	}
 	value, errr := strconv.Atoi(raw)
 	if errr != nil || value < 0 {
-		return 0, &client.Error{Status: 400, Detail: api.ErrorDetail{Code: "invalid_argument", Message: "invalud parameter " + name}}
+		return 0, &api.Fault{Code: "invalid_argument", Message: "invalud parameter " + name}
 	}
 	return value, nil
 }
@@ -49,7 +53,7 @@ func intParam(c *echo.Context, name string, fallback int) (int, error) {
 func meetingIDFrom(c *echo.Context) (uuid.UUID, error) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		return uuid.Nil, notFound()
+		return uuid.Nil, api.NotFound()
 	}
 	return id, nil
 }
@@ -61,13 +65,13 @@ func (h *handler) me(c *echo.Context) error {
 	}
 	user, err := h.service.Me(c.Request().Context(), identity)
 	if err != nil {
-		return writeError(c, auth.ErrUnautorized)
+		return writeError(c, err)
 	}
 
 	return c.JSON(http.StatusOK, api.User{
 		UserID:      user.ID.String(),
 		Source:      user.Source,
-		ExternalID:  user.ExtrnalID,
+		ExternalID:  user.ExternalID,
 		DisplayName: user.DisplayName,
 		CreatedAt:   user.CreatedAt,
 	})
@@ -155,9 +159,12 @@ func (h *handler) status(c *echo.Context) error {
 		return writeError(c, err)
 	}
 	return c.JSON(http.StatusOK, api.StatusView{
-		MeetingID: meeting.ID.String(),
-		Status:    meeting.Status,
-		CreatedAt: meeting.CreatedAt,
+		MeetingID:       meeting.ID.String(),
+		Status:          meeting.Status,
+		CreatedAt:       meeting.CreatedAt,
+		StatusChangedAt: meeting.StatusChangedAt,
+		ErrorCode:       meeting.ErrorCode,
+		ErrorText:       meeting.ErrorText,
 	})
 }
 
@@ -206,8 +213,12 @@ func (h *handler) create(c *echo.Context) error {
 		Status:    meeting.Status,
 	}
 	if len(meeting.Files) > 0 {
-		resp.FileID = meeting.Files[0].ID.String()
-		resp.Position = meeting.Files[0].Position
+		file := meeting.Files[0]
+		resp.FileID = file.ID.String()
+		resp.Position = file.Position
+		h.log.Info("meeting created", "meeting_id", resp.MeetingID, "file_id", resp.FileID, "file", file.OriginalFileName, "size_bytes", file.SizeBytes)
+	} else {
+		h.log.Info("meeting created", "meeting_id", resp.MeetingID)
 	}
 	return c.JSON(http.StatusCreated, resp)
 }
@@ -226,24 +237,19 @@ func (h *handler) add(c *echo.Context) error {
 	}
 	meetingID, err := meetingIDFrom(c)
 	if err != nil {
-		return err
+		return writeError(c, err)
 	}
-	meeting, err := h.service.Add(c.Request().Context(), identity, meetingID, upload)
+	meeting, added, err := h.service.Add(c.Request().Context(), identity, meetingID, upload)
 	if err != nil {
 		return writeError(c, err)
 	}
 
 	resp := api.AddFileResponse{
 		MeetingID: meeting.ID.String(),
+		FileID:    added.ID.String(),
+		Position:  added.Position,
 	}
-
-	for _, file := range meeting.Files {
-		if file.OriginalFileName == upload.Filename && file.Checksum == upload.Checksum {
-			resp.FileID = file.ID.String()
-			resp.Position = file.Position
-		}
-	}
-
+	h.log.Info("file added", "meeting_id", resp.MeetingID, "file_id", resp.FileID, "file", added.OriginalFileName, "size_bytes", added.SizeBytes)
 	return c.JSON(http.StatusCreated, resp)
 }
 
@@ -254,7 +260,7 @@ func (h *handler) retry(c *echo.Context) error {
 	}
 	meetingID, err := meetingIDFrom(c)
 	if err != nil {
-		return err
+		return writeError(c, err)
 	}
 	err = h.service.Retry(c.Request().Context(), identity, meetingID)
 	if err != nil {
@@ -271,13 +277,13 @@ func (h *handler) delete(c *echo.Context) error {
 	}
 	meetingID, err := meetingIDFrom(c)
 	if err != nil {
-		return err
+		return writeError(c, err)
 	}
 	err = h.service.Delete(c.Request().Context(), identity, meetingID)
 	if err != nil {
 		return writeError(c, err)
 	}
-	h.log.Info("meeting deleted ", "meeting_id", meetingID)
+	h.log.Info("meeting deleted", "meeting_id", meetingID)
 	return c.NoContent(http.StatusAccepted)
 }
 
@@ -299,8 +305,51 @@ func (h *handler) search(c *echo.Context) error {
 			Title:     meeting.Title,
 			Status:    meeting.Status,
 			CreatedAt: meeting.CreatedAt,
+			Snippet:   meeting.Summary,
 		})
 	}
 	resp := api.FindResponse{Items: found}
 	return c.JSON(http.StatusOK, resp)
+}
+
+func (h *handler) chat(c *echo.Context) error {
+	identity, ok := identityFrom(c)
+	if !ok {
+		return writeError(c, auth.ErrUnautorized)
+	}
+	r := c.Request()
+	r.Body = http.MaxBytesReader(c.Response(), r.Body, h.limits.MaxChatBodyBytes)
+	var request api.ChatRequest
+
+	if err := json.NewDecoder(c.Request().Body).Decode(&request); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return writeError(c, &api.Fault{Code: "payload_too_large", Message: "chat body too large"})
+		}
+		return writeError(c, &api.Fault{Code: "invalid_argument", Message: "invalid request body"})
+	}
+	meetingID, err := uuid.Parse(request.MeetingID)
+	if err != nil {
+		return writeError(c, &api.Fault{Code: "invalid_argument", Message: "meeting_id is required"})
+	}
+	question := strings.TrimSpace(request.Question)
+	if question == "" {
+		return writeError(c, &api.Fault{Code: "invalid_argument", Message: "question is required"})
+	}
+
+	meeting, err := h.service.Get(c.Request().Context(), identity, meetingID)
+	if err != nil {
+		return writeError(c, err)
+	}
+
+	if meeting.Status != string(domain.StatusCompleted) {
+		return writeError(c, api.Conflict("not_ready", "meeting is not processed yet", nil))
+	}
+
+	answer, err := h.worker.Ask(c.Request().Context(), identity, meetingID.String(), question)
+	if err != nil {
+		return writeError(c, err)
+	}
+	h.log.Info("chat answered", "meeting_id", meetingID)
+	return c.JSON(http.StatusOK, answer)
 }

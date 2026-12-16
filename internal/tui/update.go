@@ -12,7 +12,6 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 )
 
-
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 
@@ -68,6 +67,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case cardLoadedMsg:
 		m.loading = false
+		if m.selectedCard == nil || m.selectedCard.MeetingID != msg.card.MeetingID {
+			m.chatAnswer = ""
+		}
 		m.selectedCard = &msg.card
 		m.transcript = msg.transcript
 		m.syncViewportContent()
@@ -84,6 +86,28 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.statusLine = fmt.Sprintf("Added file part #%d to %s", msg.resp.Position, msg.resp.MeetingID)
 		m.loading = true
 		cmds = append(cmds, m.spinner.Tick, cmdLoadDetails(m.client, msg.resp.MeetingID))
+
+	case retriedMsg:
+		m.loading = false
+		m.statusLine = fmt.Sprintf("Retry started for %s", msg.meetingID)
+		m.loading = true
+		cmds = append(cmds, m.spinner.Tick, cmdLoadDetails(m.client, msg.meetingID))
+
+	case answerMsg:
+		m.loading = false
+		m.chatAnswer = msg.answer
+		m.statusLine = "Answer received"
+		m.syncViewportContent()
+
+	case deletedMsg:
+		m.loading = false
+		m.statusLine = fmt.Sprintf("Deleted meeting %s", msg.meetingID)
+		m.selectedCard = nil
+		m.transcript = ""
+		m.chatAnswer = ""
+		m.cursor = 0
+		m.loading = true
+		cmds = append(cmds, m.spinner.Tick, cmdLoadList(m.client, 50, 0))
 
 	case errMsg:
 		m.loading = false
@@ -114,6 +138,51 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) handleModalKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" {
 		return m, tea.Quit
+	}
+	if m.modal == modalChat {
+		switch msg.String() {
+		case "esc":
+			m.modal = modalNone
+			m.chatInput.Blur()
+			return m, nil
+		case "enter":
+			question := strings.TrimSpace(m.chatInput.Value())
+			if question == "" {
+				return m, nil
+			}
+			id := m.selectedMeetingID()
+			m.modal = modalNone
+			m.chatInput.Blur()
+			m.chatInput.SetValue("")
+			if id == "" {
+				return m, nil
+			}
+			m.loading = true
+			m.statusLine = "Asking..."
+			return m, tea.Batch(m.spinner.Tick, cmdChat(m.client, id, question))
+		}
+		var cmd tea.Cmd
+		m.chatInput, cmd = m.chatInput.Update(msg)
+		return m, cmd
+	}
+
+	if m.modal == modalConfirmDelete {
+		switch msg.String() {
+		case "esc", "n":
+			m.modal = modalNone
+			m.statusLine = "Delete canceled"
+			return m, nil
+		case "y":
+			id := m.selectedMeetingID()
+			m.modal = modalNone
+			if id == "" {
+				return m, nil
+			}
+			m.loading = true
+			m.statusLine = "Deleting meeting..."
+			return m, tea.Batch(m.spinner.Tick, cmdDelete(m.client, id))
+		}
+		return m, nil
 	}
 
 	// Шаг ввода названия после выбора файла
@@ -162,12 +231,9 @@ func (m Model) handleModalKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if id == "" {
 				return m, nil
 			}
-			nextPart := 1
-			if m.selectedCard != nil {
-				nextPart = len(m.selectedCard.Files) + 1
-			}
+			nextPart := -1
 			m.loading = true
-			m.statusLine = fmt.Sprintf("Uploading file part #%d...", nextPart)
+			m.statusLine = "Uploading file..."
 			return m, tea.Batch(m.spinner.Tick, cmdAddFile(m.client, id, path, nextPart))
 		}
 	}
@@ -243,9 +309,38 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.spinner.Tick, cmdLoadList(m.client, 50, 0))
 		}
 
-	case "r":
+	case "u":
 		m.loading = true
 		return m, tea.Batch(m.spinner.Tick, cmdLoadList(m.client, 50, 0))
+
+	case "r":
+		id := m.selectedMeetingID()
+		if id == "" {
+			m.statusLine = "Select a meeting first to retry"
+			return m, nil
+		}
+		m.loading = true
+		m.statusLine = "Requesting retry..."
+		return m, tea.Batch(m.spinner.Tick, cmdRetry(m.client, id))
+
+	case "c":
+		id := m.selectedMeetingID()
+		if id == "" {
+			m.statusLine = "Select a meeting first to ask"
+			return m, nil
+		}
+		m.modal = modalChat
+		m.chatInput.SetValue("")
+		m.chatInput.Focus()
+		return m, nil
+
+	case "d":
+		if m.selectedMeetingID() == "" {
+			m.statusLine = "Select a meeting first to delete"
+			return m, nil
+		}
+		m.modal = modalConfirmDelete
+		return m, nil
 	}
 
 	if m.focus == focusList {
@@ -331,6 +426,12 @@ func (m *Model) syncViewportContent() {
 		b.WriteByte('\n')
 	} else {
 		b.WriteString("(Transcript is not available yet)\n")
+	}
+
+	if m.chatAnswer != "" {
+		b.WriteString("\n=== ANSWER ===\n")
+		b.WriteString(m.chatAnswer)
+		b.WriteByte('\n')
 	}
 
 	text := b.String()

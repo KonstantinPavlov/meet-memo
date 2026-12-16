@@ -2,54 +2,70 @@ package catalog
 
 import (
 	"context"
-	"io"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/domain"
+	"github.com/KonstantinPavlov/meet-memo/internal/filestore"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
+	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/google/uuid"
 )
 
 type MemoryMeetingService struct {
 	mu       sync.RWMutex
+	store    filestore.Store
+	log      *logger.Logger
 	users    map[string]domain.User
 	meetings map[uuid.UUID]domain.Meeting
 	owners   map[uuid.UUID]string
 }
 
-func NewMemoryMeetingService() *MemoryMeetingService {
+func NewMemoryMeetingService(store filestore.Store, log *logger.Logger) *MemoryMeetingService {
 	return &MemoryMeetingService{
+		store:    store,
+		log:      log,
 		users:    make(map[string]domain.User),
 		meetings: make(map[uuid.UUID]domain.Meeting),
 		owners:   make(map[uuid.UUID]string),
 	}
 }
 
+func cloneMeeting(m domain.Meeting) domain.Meeting {
+	m.Files = slices.Clone(m.Files)
+	return m
+}
+
 func ownerKey(id identity.Identity) string {
 	return id.Source + ":" + id.ExternalID
 }
 
-func (s *MemoryMeetingService) Me(ctx context.Context, id identity.Identity) (domain.User, error) {
+func (s *MemoryMeetingService) getOrCreateUser(id identity.Identity) domain.User {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	key := ownerKey(id)
 	if u, ok := s.users[key]; ok {
-		return u, nil
+		return u
 	}
 
 	u := domain.User{
 		ID:          uuid.New(),
 		Source:      id.Source,
-		ExtrnalID:   id.ExternalID,
+		ExternalID:  id.ExternalID,
 		DisplayName: "Mock User (" + id.ExternalID + ")",
 		CreatedAt:   time.Now().UTC(),
 	}
 	s.users[key] = u
-	return u, nil
+	return u
+}
+
+func (s *MemoryMeetingService) Me(ctx context.Context, id identity.Identity) (domain.User, error) {
+	return s.getOrCreateUser(id), nil
 }
 
 func (s *MemoryMeetingService) List(ctx context.Context, id identity.Identity, page Page) ([]domain.Meeting, error) {
@@ -60,7 +76,7 @@ func (s *MemoryMeetingService) List(ctx context.Context, id identity.Identity, p
 	var list []domain.Meeting
 	for mID, m := range s.meetings {
 		if s.owners[mID] == key {
-			list = append(list, m)
+			list = append(list, cloneMeeting(m))
 		}
 	}
 
@@ -84,18 +100,21 @@ func (s *MemoryMeetingService) Get(ctx context.Context, id identity.Identity, me
 
 	m, ok := s.meetings[meetingID]
 	if !ok || s.owners[meetingID] != ownerKey(id) {
-		return domain.Meeting{}, notFound()
+		return domain.Meeting{}, api.NotFound()
 	}
-	return m, nil
+	return cloneMeeting(m), nil
 }
 
 func (s *MemoryMeetingService) Create(ctx context.Context, id identity.Identity, upload Upload) (domain.Meeting, error) {
-	if upload.Body != nil {
-		_, _ = io.Copy(io.Discard, upload.Body)
-	}
+	user := s.getOrCreateUser(id)
+	meetingID := uuid.New()
+	fileID := uuid.New()
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	storageKey := buildStorageKey(fileID, upload.Filename)
+	checksum, writtenSize, err := saveFileToStore(ctx, s.store, storageKey, upload)
+	if err != nil {
+		return domain.Meeting{}, err
+	}
 
 	title := upload.Title
 	if title == "" {
@@ -109,64 +128,90 @@ func (s *MemoryMeetingService) Create(ctx context.Context, id identity.Identity,
 
 	now := time.Now().UTC()
 	m := domain.Meeting{
-		ID:         uuid.New(),
+		ID:         meetingID,
+		OwnerID:    user.ID,
 		Title:      title,
-		Status:     "ready",
+		Status:     string(domain.StatusCreated),
 		Summary:    "Краткое содержание встречи «" + title + "» (сгенерировано заглушкой).",
 		Transcript: "[00:00] Участник 1: Всем привет, начинаем.\n[00:15] Участник 2: Обсуждаем задачи.",
 		CreatedAt:  now,
 		Files: []domain.MeetingFile{
 			{
-				ID:               uuid.New(),
+				ID:               fileID,
+				MeetingID:        meetingID,
 				Position:         pos,
 				OriginalFileName: upload.Filename,
-				Checksum:         upload.Checksum,
-				SizeBytes:        upload.Size,
+				ContentType:      upload.ContentType,
+				SizeBytes:        writtenSize,
+				Checksum:         checksum,
+				StorageKey:       storageKey,
+				CreatedAt:        now,
 			},
 		},
 	}
 
+	s.mu.Lock()
 	s.meetings[m.ID] = m
 	s.owners[m.ID] = ownerKey(id)
-	return m, nil
+	res := cloneMeeting(m)
+	s.mu.Unlock()
+
+	return res, nil
 }
 
-func (s *MemoryMeetingService) Add(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, error) {
-	if upload.Body != nil {
-		_, _ = io.Copy(io.Discard, upload.Body)
+func (s *MemoryMeetingService) Add(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, domain.MeetingFile, error) {
+	s.mu.RLock()
+	m, ok := s.meetings[meetingID]
+	if !ok || s.owners[meetingID] != ownerKey(id) {
+		s.mu.RUnlock()
+		return domain.Meeting{}, domain.MeetingFile{}, api.NotFound()
+	}
+	if err := validateUploadConstraints(m.Files, upload.Checksum, upload.Part); err != nil {
+		s.mu.RUnlock()
+		return domain.Meeting{}, domain.MeetingFile{}, err
+	}
+	s.mu.RUnlock()
+
+	fileID := uuid.New()
+	storageKey := buildStorageKey(fileID, upload.Filename)
+	checksum, writtenSize, err := saveFileToStore(ctx, s.store, storageKey, upload)
+	if err != nil {
+		return domain.Meeting{}, domain.MeetingFile{}, err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	m, ok := s.meetings[meetingID]
+	m, ok = s.meetings[meetingID]
 	if !ok || s.owners[meetingID] != ownerKey(id) {
-		return domain.Meeting{}, notFound()
+		compensateDelete(ctx, s.store, s.log, storageKey)
+		return domain.Meeting{}, domain.MeetingFile{}, api.NotFound()
 	}
 
 	pos := upload.Part
 	if pos == -1 {
-		pos = len(m.Files)
+		pos = nextPosition(m.Files)
 	}
 
-	for _, f := range m.Files {
-		if upload.Checksum != "" && f.Checksum == upload.Checksum {
-			return domain.Meeting{}, &Fault{Code: "duplicate_file", Message: "file already exists"}
-		}
-		if f.Position == pos {
-			return domain.Meeting{}, &Fault{Code: "position_taken", Message: "position is already taken"}
-		}
+	if err := validateUploadConstraints(m.Files, checksum, pos); err != nil {
+		compensateDelete(ctx, s.store, s.log, storageKey)
+		return domain.Meeting{}, domain.MeetingFile{}, err
 	}
-
-	m.Files = append(m.Files, domain.MeetingFile{
-		ID:               uuid.New(),
+	added := domain.MeetingFile{
+		ID:               fileID,
+		MeetingID:        meetingID,
 		Position:         pos,
 		OriginalFileName: upload.Filename,
-		Checksum:         upload.Checksum,
-		SizeBytes:        upload.Size,
-	})
+		ContentType:      upload.ContentType,
+		SizeBytes:        writtenSize,
+		Checksum:         checksum,
+		StorageKey:       storageKey,
+		CreatedAt:        time.Now().UTC(),
+	}
+
+	m.Files = append(slices.Clone(m.Files), added)
 	s.meetings[meetingID] = m
-	return m, nil
+	return cloneMeeting(m), added, nil
 }
 
 func (s *MemoryMeetingService) Retry(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error {
@@ -175,24 +220,32 @@ func (s *MemoryMeetingService) Retry(ctx context.Context, id identity.Identity, 
 
 	m, ok := s.meetings[meetingID]
 	if !ok || s.owners[meetingID] != ownerKey(id) {
-		return notFound()
+		return api.NotFound()
 	}
-
-	m.Status = "ready"
+	if m.Status != string(domain.StatusFailed) {
+		return api.Conflict("retry_not_allowed", "only failed meeting can be retried", nil)
+	}
+	m.Status = string(domain.StatusCreated)
 	s.meetings[meetingID] = m
 	return nil
 }
 
 func (s *MemoryMeetingService) Delete(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if _, ok := s.meetings[meetingID]; !ok || s.owners[meetingID] != ownerKey(id) {
-		return notFound()
+	m, ok := s.meetings[meetingID]
+	if !ok || s.owners[meetingID] != ownerKey(id) {
+		s.mu.Unlock()
+		return api.NotFound()
 	}
 
+	files := slices.Clone(m.Files)
 	delete(s.meetings, meetingID)
 	delete(s.owners, meetingID)
+	s.mu.Unlock()
+
+	for _, f := range files {
+		compensateDelete(ctx, s.store, s.log, f.StorageKey)
+	}
 	return nil
 }
 
@@ -212,7 +265,7 @@ func (s *MemoryMeetingService) Find(ctx context.Context, id identity.Identity, q
 			strings.Contains(strings.ToLower(m.Title), q) ||
 			strings.Contains(strings.ToLower(m.Summary), q) ||
 			strings.Contains(strings.ToLower(m.Transcript), q) {
-			found = append(found, m)
+			found = append(found, cloneMeeting(m))
 		}
 	}
 

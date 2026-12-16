@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
+	"github.com/KonstantinPavlov/meet-memo/internal/client"
 	"github.com/KonstantinPavlov/meet-memo/internal/domain"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
+	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
@@ -25,7 +27,7 @@ type stubService struct {
 	listFn   func(ctx context.Context, id identity.Identity, page Page) ([]domain.Meeting, error)
 	getFn    func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) (domain.Meeting, error)
 	createFn func(ctx context.Context, id identity.Identity, upload Upload) (domain.Meeting, error)
-	addFn    func(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, error)
+	addFn    func(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, domain.MeetingFile, error)
 	retryFn  func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error
 	deleteFn func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error
 	findFn   func(ctx context.Context, id identity.Identity, query string, limit int) ([]domain.Meeting, error)
@@ -43,7 +45,7 @@ func (s *stubService) Get(ctx context.Context, id identity.Identity, meetingID u
 func (s *stubService) Create(ctx context.Context, id identity.Identity, upload Upload) (domain.Meeting, error) {
 	return s.createFn(ctx, id, upload)
 }
-func (s *stubService) Add(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, error) {
+func (s *stubService) Add(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, domain.MeetingFile, error) {
 	return s.addFn(ctx, id, meetingID, upload)
 }
 func (s *stubService) Retry(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error {
@@ -77,7 +79,7 @@ func TestHandler_Me(t *testing.T) {
 				return domain.User{
 					ID:          uid,
 					Source:      id.Source,
-					ExtrnalID:   id.ExternalID,
+					ExternalID:  id.ExternalID,
 					DisplayName: "Ivan",
 					CreatedAt:   time.Now(),
 				}, nil
@@ -100,6 +102,20 @@ func TestHandler_Me(t *testing.T) {
 		c, rec := newAuthContext(e, http.MethodGet, "/me", nil, false)
 		assert.NoError(t, h.me(c))
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	})
+
+	t.Run("service error is not reported as unauthorized", func(t *testing.T) {
+		broken := handler{
+			service: &stubService{
+				meFn: func(ctx context.Context, id identity.Identity) (domain.User, error) {
+					return domain.User{}, errors.New("db is down")
+				},
+			},
+		}
+		c, rec := newAuthContext(e, http.MethodGet, "/me", nil, true)
+		assert.NoError(t, broken.me(c))
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 	})
 }
 
@@ -141,19 +157,22 @@ func TestHandler_List(t *testing.T) {
 func TestHandler_GetAndViews(t *testing.T) {
 	e := echo.New()
 	mID := uuid.New()
-
+	changedAt := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
 	h := handler{
 		service: &stubService{
 			getFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) (domain.Meeting, error) {
 				if meetingID != mID {
-					return domain.Meeting{}, notFound()
+					return domain.Meeting{}, api.NotFound()
 				}
 				return domain.Meeting{
-					ID:         mID,
-					Title:      "Demo",
-					Status:     "ready",
-					Transcript: "full transcript text",
-					Summary:    "short summary",
+					ID:              mID,
+					Title:           "Demo",
+					Status:          "ready",
+					StatusChangedAt: changedAt,
+					ErrorCode:       "transcribe_failed",
+					ErrorText:       "provider timeout",
+					Transcript:      "full transcript text",
+					Summary:         "short summary",
 				}, nil
 			},
 		},
@@ -183,6 +202,20 @@ func TestHandler_GetAndViews(t *testing.T) {
 		assert.Equal(t, "full transcript text", txt.Text)
 	})
 
+	t.Run("status view keeps change time and job error", func(t *testing.T) {
+		c, rec := newAuthContext(e, http.MethodGet, "/meetings/"+mID.String()+"/status", nil, true)
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: mID.String()}})
+
+		assert.NoError(t, h.status(c))
+		assert.Equal(t, http.StatusOK, rec.Code)
+
+		var view api.StatusView
+		assert.NoError(t, json.Unmarshal(rec.Body.Bytes(), &view))
+		assert.True(t, changedAt.Equal(view.StatusChangedAt))
+		assert.Equal(t, "transcribe_failed", view.ErrorCode)
+		assert.Equal(t, "provider timeout", view.ErrorText)
+	})
+
 	t.Run("not found from service", func(t *testing.T) {
 		otherID := uuid.New().String()
 		c, rec := newAuthContext(e, http.MethodGet, "/meetings/"+otherID, nil, true)
@@ -200,6 +233,7 @@ func TestHandler_Create(t *testing.T) {
 
 	h := handler{
 		limits: Limits{MaxUploadBytes: 1024},
+		log:    logger.New(),
 		service: &stubService{
 			createFn: func(ctx context.Context, id identity.Identity, upload Upload) (domain.Meeting, error) {
 				assert.Equal(t, "call.mp3", upload.Filename)
@@ -255,7 +289,7 @@ func TestHandler_Search(t *testing.T) {
 		service: &stubService{
 			findFn: func(ctx context.Context, id identity.Identity, query string, limit int) ([]domain.Meeting, error) {
 				assert.Equal(t, "budget", query)
-				return []domain.Meeting{{ID: mID, Title: "Q4 Budget", Status: "ready"}}, nil
+				return []domain.Meeting{{ID: mID, Title: "Q4 Budget", Status: "ready", Summary: "...budget 20206..."}}, nil
 			},
 		},
 	}
@@ -268,12 +302,13 @@ func TestHandler_Search(t *testing.T) {
 	assert.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	assert.Len(t, resp.Items, 1)
 	assert.Equal(t, "Q4 Budget", resp.Items[0].Title)
+	assert.Equal(t, "...budget 20206...", resp.Items[0].Snippet)
 }
 
 func TestWriteFaultHandler(t *testing.T) {
 	t.Run("conflict fault", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		writeFault(rec, &Fault{Code: "duplicate_file", Message: "exists"})
+		writeFault(rec, &api.Fault{Code: "duplicate_file", Message: "exists"})
 		assert.Equal(t, http.StatusConflict, rec.Code)
 	})
 
@@ -281,5 +316,227 @@ func TestWriteFaultHandler(t *testing.T) {
 		rec := httptest.NewRecorder()
 		writeFault(rec, errors.New("db connection lost"))
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	})
+}
+
+func TestHandler_add(t *testing.T) {
+	e := echo.New()
+	mID := uuid.New()
+	newFileID := uuid.New()
+
+	h := handler{
+		limits: Limits{MaxUploadBytes: 1024},
+		log:    logger.New(),
+		service: &stubService{
+			addFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID, upload Upload) (domain.Meeting, domain.MeetingFile, error) {
+				return domain.Meeting{ID: mID}, domain.MeetingFile{ID: newFileID, Position: 1}, nil
+			},
+		},
+	}
+
+	t.Run("returns id of just added file without client checksum", func(t *testing.T) {
+		c, rec := newAuthContext(e, http.MethodPost, "/meetings/"+mID.String()+"/files", []byte("audio"), true)
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: mID.String()}})
+		c.Request().Header.Set("Content-Type", "audio/mpeg")
+		c.Request().Header.Set(api.HeaderFilename, "part2.mp3")
+
+		assert.NoError(t, h.add(c))
+		assert.Equal(t, http.StatusCreated, rec.Code)
+
+		var resp api.AddFileResponse
+		assert.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, newFileID.String(), resp.FileID)
+		assert.Equal(t, 1, resp.Position)
+	})
+
+	t.Run("invalid uuid returns 404", func(t *testing.T) {
+		c, rec := newAuthContext(e, http.MethodPost, "/meetings/bad-id/files", []byte("audio"), true)
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: "bad-id"}})
+		c.Request().Header.Set("Content-Type", "audio/mpeg")
+		c.Request().Header.Set(api.HeaderFilename, "part2.mp3")
+
+		assert.NoError(t, h.add(c))
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+}
+
+func TestHandler_Retry(t *testing.T) {
+	e := echo.New()
+	mID := uuid.New()
+
+	h := handler{
+		log: logger.New(),
+		service: &stubService{
+			retryFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error {
+				if meetingID != mID {
+					return api.NotFound()
+				}
+				return nil
+			},
+		},
+	}
+
+	t.Run("success", func(t *testing.T) {
+		c, rec := newAuthContext(e, http.MethodPost, "/meetings/"+mID.String()+"/retry", nil, true)
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: mID.String()}})
+
+		assert.NoError(t, h.retry(c))
+		assert.Equal(t, http.StatusAccepted, rec.Code)
+	})
+
+	t.Run("unauthorized", func(t *testing.T) {
+		c, rec := newAuthContext(e, http.MethodPost, "/meetings/"+mID.String()+"/retry", nil, false)
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: mID.String()}})
+
+		assert.NoError(t, h.retry(c))
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	})
+
+	t.Run("invalid uuid returns 404", func(t *testing.T) {
+		c, rec := newAuthContext(e, http.MethodPost, "/meetings/bad-id/retry", nil, true)
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: "bad-id"}})
+
+		assert.NoError(t, h.retry(c))
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+
+	t.Run("service error", func(t *testing.T) {
+		otherID := uuid.New()
+		c, rec := newAuthContext(e, http.MethodPost, "/meetings/"+otherID.String()+"/retry", nil, true)
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: otherID.String()}})
+
+		assert.NoError(t, h.retry(c))
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+}
+
+func TestHandler_Delete(t *testing.T) {
+	e := echo.New()
+	mID := uuid.New()
+
+	h := handler{
+		log: logger.New(),
+		service: &stubService{
+			deleteFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) error {
+				if meetingID != mID {
+					return errors.New("delete failed")
+				}
+				return nil
+			},
+		},
+	}
+
+	t.Run("success", func(t *testing.T) {
+		c, rec := newAuthContext(e, http.MethodDelete, "/meetings/"+mID.String(), nil, true)
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: mID.String()}})
+
+		assert.NoError(t, h.delete(c))
+		assert.Equal(t, http.StatusAccepted, rec.Code)
+	})
+
+	t.Run("unauthorized", func(t *testing.T) {
+		c, rec := newAuthContext(e, http.MethodDelete, "/meetings/"+mID.String(), nil, false)
+		assert.NoError(t, h.delete(c))
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	})
+
+	t.Run("invalid uuid returns 404", func(t *testing.T) {
+		c, rec := newAuthContext(e, http.MethodDelete, "/meetings/bad-id", nil, true)
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: "bad-id"}})
+
+		assert.NoError(t, h.delete(c))
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+
+	t.Run("service error", func(t *testing.T) {
+		otherID := uuid.New()
+		c, rec := newAuthContext(e, http.MethodDelete, "/meetings/"+otherID.String(), nil, true)
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: otherID.String()}})
+
+		assert.NoError(t, h.delete(c))
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	})
+}
+
+func TestHandler_Chat_ValidationAndStatus(t *testing.T) {
+	e := echo.New()
+	mID := uuid.New()
+
+	h := handler{
+		limits: Limits{MaxUploadBytes: 1024, MaxChatBodyBytes: 1024},
+		log:    logger.New(),
+		service: &stubService{
+			getFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) (domain.Meeting, error) {
+				return domain.Meeting{
+					ID:     mID,
+					Status: "processing", // еще не completed
+				}, nil
+			},
+		},
+	}
+
+	t.Run("unauthorized", func(t *testing.T) {
+		c, rec := newAuthContext(e, http.MethodPost, "/chat", nil, false)
+		assert.NoError(t, h.chat(c))
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	})
+
+	t.Run("invalid json body", func(t *testing.T) {
+		c, rec := newAuthContext(e, http.MethodPost, "/chat", []byte("{bad-json"), true)
+		assert.NoError(t, h.chat(c))
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	})
+
+	t.Run("missing or invalid meeting_id", func(t *testing.T) {
+		body, _ := json.Marshal(api.ChatRequest{MeetingID: "invalid", Question: "Hi?"})
+		c, rec := newAuthContext(e, http.MethodPost, "/chat", body, true)
+		assert.NoError(t, h.chat(c))
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	})
+
+	t.Run("empty question after trim", func(t *testing.T) {
+		body, _ := json.Marshal(api.ChatRequest{MeetingID: mID.String(), Question: "   \t\n  "})
+		c, rec := newAuthContext(e, http.MethodPost, "/chat", body, true)
+		assert.NoError(t, h.chat(c))
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	})
+
+	t.Run("meeting not completed returns 409 conflict", func(t *testing.T) {
+		body, _ := json.Marshal(api.ChatRequest{MeetingID: mID.String(), Question: "What happened?"})
+		c, rec := newAuthContext(e, http.MethodPost, "/chat", body, true)
+		assert.NoError(t, h.chat(c))
+		assert.Equal(t, http.StatusConflict, rec.Code)
+	})
+
+	t.Run("success calls worker and returns answer", func(t *testing.T) {
+		workerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(api.Answer{
+				Answer:  "Ответ от воркера",
+				Sources: []string{mID.String()},
+			})
+		}))
+		defer workerSrv.Close()
+
+		hWithWorker := handler{
+			limits: Limits{MaxUploadBytes: 1024, MaxChatBodyBytes: 1024},
+			log:    logger.New(),
+			worker: client.NewWorkerClient(workerSrv.URL, "tok", time.Second),
+			service: &stubService{
+				getFn: func(ctx context.Context, id identity.Identity, meetingID uuid.UUID) (domain.Meeting, error) {
+					return domain.Meeting{ID: mID, Status: string(domain.StatusCompleted)}, nil
+				},
+			},
+		}
+
+		body, _ := json.Marshal(api.ChatRequest{MeetingID: mID.String(), Question: "Что решили?"})
+		c, rec := newAuthContext(e, http.MethodPost, "/chat", body, true)
+
+		assert.NoError(t, hWithWorker.chat(c))
+		assert.Equal(t, http.StatusOK, rec.Code)
+
+		var ans api.Answer
+		assert.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ans))
+		assert.Equal(t, "Ответ от воркера", ans.Answer)
 	})
 }
