@@ -44,6 +44,7 @@ func TestFault_Status(t *testing.T) {
 	tests := []struct {
 		name string
 		code string
+		status int
 		want int
 	}{
 		{
@@ -92,9 +93,30 @@ func TestFault_Status(t *testing.T) {
 			want: http.StatusConflict,
 		},
 		{
+			name: "file_too_large returns 413",
+			code: "file_too_large",
+			want: http.StatusRequestEntityTooLarge,
+		},
+		{
+			name: "payload_too_large returns 413",
+			code: "payload_too_large",
+			want: http.StatusRequestEntityTooLarge,
+		},
+		{
+			name: "unsupported_media_type returns 415",
+			code: "unsupported_media_type",
+			want: http.StatusUnsupportedMediaType,
+		},
+		{
 			name: "unknown code returns 500",
 			code: "internal_error",
 			want: http.StatusInternalServerError,
+		},
+		{
+			name: "HttpStatus ovverides code",
+			code: "invalid_response",
+			status: http.StatusUnprocessableEntity,
+			want: http.StatusUnprocessableEntity,
 		},
 		{
 			name: "empty code returns 500",
@@ -105,7 +127,7 @@ func TestFault_Status(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := &Fault{Code: tt.code}
+			f := &Fault{Code: tt.code, HTTPStatus: tt.status}
 			assert.Equal(t, tt.want, f.Status())
 		})
 	}

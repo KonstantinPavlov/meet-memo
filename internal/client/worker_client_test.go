@@ -66,11 +66,11 @@ func TestWorkerClient_Ask(t *testing.T) {
 		wc := NewWorkerClient(srv.URL, "worker-secret", 5*time.Second)
 		_, err := wc.Ask(context.Background(), id, "m-123", "")
 
-		var apiErr *Error
+		var apiErr *api.Fault
 		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusBadRequest, apiErr.Status)
-		assert.Equal(t, "invalid_argument", apiErr.Detail.Code)
-		assert.Equal(t, "empty question", apiErr.Detail.Message)
+		assert.Equal(t, http.StatusBadRequest, apiErr.Status())
+		assert.Equal(t, "invalid_argument", apiErr.Code)
+		assert.Equal(t, "empty question", apiErr.Message)
 	})
 
 	t.Run("non-json error fallback", func(t *testing.T) {
@@ -83,10 +83,10 @@ func TestWorkerClient_Ask(t *testing.T) {
 		wc := NewWorkerClient(srv.URL, "worker-secret", 5*time.Second)
 		_, err := wc.Ask(context.Background(), id, "m-123", "Hi?")
 
-		var apiErr *Error
+		var apiErr *api.Fault
 		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusServiceUnavailable, apiErr.Status)
-		assert.Equal(t, "invalid_response", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusServiceUnavailable, apiErr.Status())
+		assert.Equal(t, "invalid_response", apiErr.Code)
 	})
 
 	t.Run("invalid json in 200 OK response", func(t *testing.T) {

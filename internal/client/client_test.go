@@ -149,7 +149,7 @@ func TestClient_ReadMethods(t *testing.T) {
 func TestClient_MutationsAndChat(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/chat":			
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/chat":
 			assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 			var req api.ChatRequest
 			assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
@@ -293,27 +293,27 @@ func TestClient_ErrorResponses(t *testing.T) {
 
 	t.Run("structured api error", func(t *testing.T) {
 		_, err := c.Get(ctx, "json-error")
-		var apiErr *Error
+		var apiErr *api.Fault
 		assert.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusBadRequest, apiErr.Status)
-		assert.Equal(t, "invalid_argument", apiErr.Detail.Code)
-		assert.Equal(t, "limit must be positive", apiErr.Detail.Message)
+		assert.Equal(t, http.StatusBadRequest, apiErr.Status())
+		assert.Equal(t, "invalid_argument", apiErr.Code)
+		assert.Equal(t, "limit must be positive", apiErr.Message)
 	})
 
 	t.Run("non-json error fallback", func(t *testing.T) {
 		_, err := c.Get(ctx, "plain-error")
-		var apiErr *Error
+		var apiErr *api.Fault
 		assert.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusBadGateway, apiErr.Status)
-		assert.Equal(t, "invalid_response", apiErr.Detail.Code)
-		assert.Equal(t, "gateway reponse 502", apiErr.Detail.Message)
+		assert.Equal(t, http.StatusBadGateway, apiErr.Status())
+		assert.Equal(t, "invalid_response", apiErr.Code)
+		assert.Equal(t, "gateway response 502", apiErr.Message)
 	})
 
 	t.Run("json error without code fallback", func(t *testing.T) {
 		_, err := c.Get(ctx, "empty-code-error")
-		var apiErr *Error
+		var apiErr *api.Fault
 		assert.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusUnprocessableEntity, apiErr.Status)
-		assert.Equal(t, "invalid_response", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusUnprocessableEntity, apiErr.Status())
+		assert.Equal(t, "invalid_response", apiErr.Code)
 	})
 }

@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
-	"github.com/KonstantinPavlov/meet-memo/internal/client"
 	"github.com/KonstantinPavlov/meet-memo/internal/auth"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
@@ -40,14 +39,11 @@ func TestWriteFault(t *testing.T) {
 			expectedMsg:    "file already exists",
 		},
 		{
-			name: "client.Error",
-			err: &client.Error{
-				Status: http.StatusBadRequest,
-				Detail: api.ErrorDetail{Code: "bad_req", Message: "custom bad request"},
-			},
-			expectedStatus: http.StatusBadRequest,
-			expectedCode:   "bad_req",
-			expectedMsg:    "custom bad request",
+			name:           "fault with explicit HTTPStatus",
+			err:            &api.Fault{Code: "invalid_response", Message: "unexpected response", HTTPStatus: http.StatusServiceUnavailable},
+			expectedStatus: http.StatusServiceUnavailable,
+			expectedCode:   "invalid_response",
+			expectedMsg:    "unexpected response",
 		},
 		{
 			name:           "http.MaxBytesError",
@@ -148,10 +144,10 @@ func TestCreateUpload(t *testing.T) {
 		req.Header.Set("Content-Type", "audio/mpeg")
 
 		_, err := createUpload(req, limit)
-		var apiErr *client.Error
+		var apiErr *api.Fault
 		assert.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusBadRequest, apiErr.Status)
-		assert.Equal(t, "invalid_argument", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusBadRequest, apiErr.Status())
+		assert.Equal(t, "invalid_argument", apiErr.Code)
 	})
 
 	t.Run("title exceeds 200 characters", func(t *testing.T) {
@@ -161,9 +157,9 @@ func TestCreateUpload(t *testing.T) {
 		req.Header.Set("Content-Type", "audio/mpeg")
 
 		_, err := createUpload(req, limit)
-		var apiErr *client.Error
+		var apiErr *api.Fault
 		assert.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusBadRequest, apiErr.Status)
+		assert.Equal(t, http.StatusBadRequest, apiErr.Status())
 	})
 
 	t.Run("unsupported media type", func(t *testing.T) {
@@ -172,10 +168,10 @@ func TestCreateUpload(t *testing.T) {
 		req.Header.Set("Content-Type", "application/pdf")
 
 		_, err := createUpload(req, limit)
-		var apiErr *client.Error
+		var apiErr *api.Fault
 		assert.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusUnsupportedMediaType, apiErr.Status)
-		assert.Equal(t, "unsupported_media_type", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusUnsupportedMediaType, apiErr.Status())
+		assert.Equal(t, "unsupported_media_type", apiErr.Code)
 	})
 
 	t.Run("content length exceeds limit", func(t *testing.T) {
@@ -185,10 +181,10 @@ func TestCreateUpload(t *testing.T) {
 		req.Header.Set("Content-Type", "audio/mpeg")
 
 		_, err := createUpload(req, limit)
-		var apiErr *client.Error
+		var apiErr *api.Fault
 		assert.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusRequestEntityTooLarge, apiErr.Status)
-		assert.Equal(t, "file_too_large", apiErr.Detail.Code)
+		assert.Equal(t, http.StatusRequestEntityTooLarge, apiErr.Status())
+		assert.Equal(t, "file_too_large", apiErr.Code)
 	})
 
 	t.Run("invalid part header - non-integer", func(t *testing.T) {
@@ -198,9 +194,9 @@ func TestCreateUpload(t *testing.T) {
 		req.Header.Set(api.HeaderPart, "abc")
 
 		_, err := createUpload(req, limit)
-		var apiErr *client.Error
+		var apiErr *api.Fault
 		assert.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusBadRequest, apiErr.Status)
+		assert.Equal(t, http.StatusBadRequest, apiErr.Status())
 	})
 
 	t.Run("invalid part header - negative number", func(t *testing.T) {
@@ -210,8 +206,8 @@ func TestCreateUpload(t *testing.T) {
 		req.Header.Set(api.HeaderPart, "-1")
 
 		_, err := createUpload(req, limit)
-		var apiErr *client.Error
+		var apiErr *api.Fault
 		assert.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusBadRequest, apiErr.Status)
+		assert.Equal(t, http.StatusBadRequest, apiErr.Status())
 	})
 }

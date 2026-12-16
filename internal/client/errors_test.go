@@ -11,12 +11,10 @@ import (
 )
 
 func TestError_ErrorAndDescribe(t *testing.T) {
-	apiErr := &Error{
-		Status: http.StatusUnauthorized,
-		Detail: api.ErrorDetail{
-			Code:    "unauthorized",
-			Message: "invalid token",
-		},
+	apiErr := &api.Fault{
+		HTTPStatus: http.StatusUnauthorized,
+		Code:    "unauthorized",
+		Message: "invalid token",
 	}
 
 	assert.Equal(t, "unauthorized: invalid token", apiErr.Error())

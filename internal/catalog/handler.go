@@ -45,7 +45,7 @@ func intParam(c *echo.Context, name string, fallback int) (int, error) {
 	}
 	value, errr := strconv.Atoi(raw)
 	if errr != nil || value < 0 {
-		return 0, &client.Error{Status: 400, Detail: api.ErrorDetail{Code: "invalid_argument", Message: "invalud parameter " + name}}
+		return 0, &api.Fault{Code: "invalid_argument", Message: "invalud parameter " + name}
 	}
 	return value, nil
 }
@@ -324,7 +324,7 @@ func (h *handler) chat(c *echo.Context) error {
 	if err := json.NewDecoder(c.Request().Body).Decode(&request); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			return writeError(c, &client.Error{Status: http.StatusRequestEntityTooLarge, Detail: api.ErrorDetail{Code: "payload_too_large", Message: "chat body too large"}})
+			return writeError(c, &api.Fault{Code: "payload_too_large", Message: "chat body too large"})
 		}
 		return writeError(c, &api.Fault{Code: "invalid_argument", Message: "invalid request body"})
 	}
