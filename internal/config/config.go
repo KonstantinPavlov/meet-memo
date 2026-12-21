@@ -43,6 +43,8 @@ type Provider struct {
 	Kind    string   `yaml:"kind"`
 	Timeout Duration `yaml:"timeout"`
 	Delay   Duration `yaml:"delay"`
+	BaseURL string   `yaml:"base_url"`
+	Model   string   `yaml:"model"`
 }
 
 // Общий метод для загрузки конфигураций приложений

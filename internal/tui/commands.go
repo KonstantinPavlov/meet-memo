@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/client"
@@ -17,7 +18,9 @@ type (
 	listLoadedMsg struct{ items []api.ListItem }
 	cardLoadedMsg struct {
 		card       api.MeetingCard
+		status     *api.StatusView
 		transcript string
+		silent     bool
 	}
 	foundLoadedMsg struct {
 		query string
@@ -31,8 +34,15 @@ type (
 		meetingID string
 		answer    string
 	}
-	errMsg struct{ err error }
+	pollTickMsg struct{}
+	errMsg      struct{ err error }
 )
+
+func cmdPollTick() tea.Cmd {
+	return tea.Tick(1500*time.Millisecond, func(time.Time) tea.Msg {
+		return pollTickMsg{}
+	})
+}
 
 func cmdLoadMe(c client.API) tea.Cmd {
 	return func() tea.Msg {
@@ -55,17 +65,37 @@ func cmdLoadList(c client.API, limit, offset int) tea.Cmd {
 }
 
 func cmdLoadDetails(c client.API, id string) tea.Cmd {
+	return loadDetails(c, id, false)
+}
+
+func cmdPollDetails(c client.API, id string) tea.Cmd {
+	return loadDetails(c, id, true)
+}
+
+func loadDetails(c client.API, id string, silent bool) tea.Cmd {
 	return func() tea.Msg {
 		ctx := context.Background()
 		card, err := c.Get(ctx, id)
 		if err != nil {
+			if silent {
+				return nil
+			}
 			return errMsg{err: err}
+		}
+		var stPtr *api.StatusView
+		if st, err := c.Status(ctx, id); err == nil {
+			stPtr = &st
 		}
 		transcript, err := c.Transcript(ctx, id)
 		if err != nil {
 			transcript = ""
 		}
-		return cardLoadedMsg{card: card, transcript: transcript}
+		return cardLoadedMsg{
+			card:       card,
+			status:     stPtr,
+			transcript: transcript,
+			silent:     silent,
+		}
 	}
 }
 
@@ -118,6 +148,7 @@ func cmdDelete(c client.API, meetingID string) tea.Cmd {
 		return deletedMsg{meetingID: meetingID}
 	}
 }
+
 func cmdChat(c client.API, meetingID, question string) tea.Cmd {
 	return func() tea.Msg {
 		answer, err := c.Chat(context.Background(), meetingID, question)

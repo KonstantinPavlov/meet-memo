@@ -22,10 +22,13 @@ import (
 	"github.com/KonstantinPavlov/meet-memo/internal/http_server"
 	"github.com/KonstantinPavlov/meet-memo/internal/identity"
 	"github.com/KonstantinPavlov/meet-memo/internal/llm"
+	llmdemo "github.com/KonstantinPavlov/meet-memo/internal/llm/demo"
+	ollama "github.com/KonstantinPavlov/meet-memo/internal/llm/ollama"
 	llmstub "github.com/KonstantinPavlov/meet-memo/internal/llm/stub"
 	"github.com/KonstantinPavlov/meet-memo/internal/logger"
 	"github.com/KonstantinPavlov/meet-memo/internal/pg"
 	"github.com/KonstantinPavlov/meet-memo/internal/speech"
+	speechdemo "github.com/KonstantinPavlov/meet-memo/internal/speech/demo"
 	speechstub "github.com/KonstantinPavlov/meet-memo/internal/speech/stub"
 	"github.com/KonstantinPavlov/meet-memo/internal/worker"
 	"github.com/labstack/echo/v5"
@@ -146,13 +149,19 @@ func setUpProviders(c core.Container[AppResources]) core.StopFn {
 	switch cfg.Speech.Kind {
 	case "stub":
 		c.GetResources().Speech = speechstub.New(cfg.Speech)
+	case "demo":
+		c.GetResources().Speech = speechdemo.New(cfg.Speech)
 	default:
 		c.Stop(fmt.Errorf("%w: failed to create speech provider witk kind %q", errConfig, cfg.Speech.Kind))
 		return func() {}
 	}
 	switch cfg.LLM.Kind {
 	case "stub":
-		c.GetResources().LLM = llmstub.New(cfg.Speech)
+		c.GetResources().LLM = llmstub.New(cfg.LLM)
+	case "demo":
+		c.GetResources().LLM = llmdemo.New(cfg.LLM)
+	case "ollama":
+		c.GetResources().LLM = ollama.New(cfg.LLM)
 	default:
 		c.Stop(fmt.Errorf("%w: failed to create llm provider witk kind %q", errConfig, cfg.Speech.Kind))
 		return func() {}

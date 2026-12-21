@@ -27,16 +27,21 @@ datasource:
 
 worker:
   poll_interval: 500ms
-  start_delay: 1s
+  start_delay: 10s
   lease: 5m
   concurrency: 2
 
 providers:
   speech:
-    kind: stub
+    #kind: stub
+    kind: demo
     timeout: 60s
     delay: 15s
   llm:
-    kind: stub
+    #kind: stub
+    #kind: demo
+    kind: ollama
     timeout: 30s
     delay: 20s
+    base_url: "http://host.docker.internal:11434/v1"
+    model: "qwen2.5:3b"

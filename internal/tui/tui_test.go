@@ -532,7 +532,7 @@ func TestModel_Chat_Unit(t *testing.T) {
 		}
 	})
 
-	t.Run("Chat_ModalFlowRenderAndReset", func(t *testing.T) {
+	t.Run("Chat_And_Events_ModalFlow", func(t *testing.T) {
 		m := NewModel(&mockClient{})
 		next, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 35})
 		m = next.(Model)
@@ -554,7 +554,7 @@ func TestModel_Chat_Unit(t *testing.T) {
 		if m.modal != modalChat {
 			t.Fatalf("expected modalChat, got %v", m.modal)
 		}
-		if !strings.Contains(m.View(), "ASK ABOUT: Architecture Sync") {
+		if !strings.Contains(m.View(), "CHAT: Architecture Sync") {
 			t.Error("expected chat modal header in View()")
 		}
 
@@ -575,36 +575,40 @@ func TestModel_Chat_Unit(t *testing.T) {
 			t.Fatalf("expected modalChat to stay open on empty question, got modal=%v cmd=%v", m.modal, emptyCmd)
 		}
 
-		// 3. Вводим вопрос и нажимаем Enter -> запускается команда чата
+		// 3. Вводим вопрос и нажимаем Enter -> модалка остаётся открытой, вопрос добавляется в историю
 		next, _ = m.Update(keyMsg("What DB?"))
 		m = next.(Model)
 		next, askCmd := m.Update(keyMsg("enter"))
 		m = next.(Model)
-		if m.modal != modalNone || !m.loading || askCmd == nil || m.statusLine != "Asking..." {
-			t.Fatalf("expected chat command, got modal=%v loading=%v status=%q", m.modal, m.loading, m.statusLine)
+		if m.modal != modalChat || !m.loading || askCmd == nil || m.statusLine != "Asking..." {
+			t.Fatalf("expected chat command and modalChat open, got modal=%v loading=%v status=%q", m.modal, m.loading, m.statusLine)
+		}
+		if len(m.chatHistory["m-1"]) != 1 || m.chatHistory["m-1"][0].Text != "What DB?" {
+			t.Fatalf("expected user question in chatHistory, got %#v", m.chatHistory["m-1"])
 		}
 
-		// 4. Приходит ответ answerMsg -> отображается во вьюпорте
+		// 4. Приходит ответ answerMsg -> отображается прямо в модалке чата
 		next, _ = m.Update(answerMsg{meetingID: "m-1", answer: "We chose PostgreSQL."})
 		m = next.(Model)
-		if m.loading || m.chatAnswer != "We chose PostgreSQL." {
-			t.Fatalf("unexpected state after answerMsg: loading=%v answer=%q", m.loading, m.chatAnswer)
+		if m.loading || len(m.chatHistory["m-1"]) != 2 || m.chatHistory["m-1"][1].Text != "We chose PostgreSQL." {
+			t.Fatalf("unexpected state after answerMsg: loading=%v history=%#v", m.loading, m.chatHistory["m-1"])
 		}
-		view := m.View()
-		if !strings.Contains(view, "=== ANSWER ===") || !strings.Contains(view, "We chose PostgreSQL.") {
-			t.Error("expected answer section in View()")
+		chatView := m.View()
+		if !strings.Contains(chatView, "What DB?") || !strings.Contains(chatView, "We chose PostgreSQL.") {
+			t.Error("expected both question and answer in chat modal View()")
 		}
 
-		// 5. При переключении на другую встречу (cardLoadedMsg с другим ID) ответ сбрасывается
-		next, _ = m.Update(cardLoadedMsg{
-			card: api.MeetingCard{MeetingID: "m-2", Title: "Other Sync", Status: "completed", CreatedAt: now},
-		})
+		// Закрываем модалку чата и проверяем модалку событий (e)
+		next, _ = m.Update(keyMsg("esc"))
 		m = next.(Model)
-		if m.chatAnswer != "" {
-			t.Errorf("expected chatAnswer to reset on different meeting, got %q", m.chatAnswer)
+		next, _ = m.Update(keyMsg("e"))
+		m = next.(Model)
+		if m.modal != modalEvents {
+			t.Fatalf("expected modalEvents, got %v", m.modal)
 		}
-		if strings.Contains(m.View(), "=== ANSWER ===") {
-			t.Error("expected answer section to disappear for another meeting")
+		eventsView := m.View()
+		if !strings.Contains(eventsView, "EVENTS [completed]: Architecture Sync") || !strings.Contains(eventsView, "Получен ответ от LLM в чате") {
+			t.Error("expected events modal content in View()")
 		}
 	})
 }

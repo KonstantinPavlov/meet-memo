@@ -2,6 +2,7 @@ package tui
 
 import (
 	"os"
+	"time"
 
 	"github.com/KonstantinPavlov/meet-memo/internal/api"
 	"github.com/KonstantinPavlov/meet-memo/internal/client"
@@ -36,7 +37,19 @@ const (
 	modalPickFileAdd
 	modalConfirmDelete
 	modalChat
+	modalEvents
 )
+
+type chatEntry struct {
+	Role string
+	Text string
+	At   time.Time
+}
+
+type eventEntry struct {
+	At   time.Time
+	Text string
+}
 
 type Model struct {
 	client client.API
@@ -62,14 +75,21 @@ type Model struct {
 	selectedCard *api.MeetingCard
 	transcript   string
 	pickedFile   string
-	chatAnswer   string
 
-	searchInput textinput.Model
-	titleInput  textinput.Model
-	chatInput   textinput.Model
-	filepicker  filepicker.Model
-	viewport    viewport.Model
-	spinner     spinner.Model
+	// История переписки и событий по каждой встрече (ключ — meetingID)
+	chatHistory  map[string][]chatEntry
+	eventHistory map[string][]eventEntry
+	lastStatus   map[string]string
+	lastError    map[string]string
+
+	searchInput    textinput.Model
+	titleInput     textinput.Model
+	chatInput      textinput.Model
+	filepicker     filepicker.Model
+	viewport       viewport.Model
+	chatViewport   viewport.Model
+	eventsViewport viewport.Model
+	spinner        spinner.Model
 }
 
 func NewModel(c client.API) Model {
@@ -100,16 +120,22 @@ func NewModel(c client.API) Model {
 	sp.Spinner = spinner.Dot
 
 	return Model{
-		client:      c,
-		focus:       focusList,
-		activeTab:   tabSummary,
-		loading:     true,
-		searchInput: ti,
-		titleInput:  titleIn,
-		chatInput:   chatIn,
-		filepicker:  fp,
-		viewport:    viewport.New(0, 0),
-		spinner:     sp,
+		client:         c,
+		focus:          focusList,
+		activeTab:      tabSummary,
+		loading:        true,
+		chatHistory:    make(map[string][]chatEntry),
+		eventHistory:   make(map[string][]eventEntry),
+		lastStatus:     make(map[string]string),
+		lastError:      make(map[string]string),
+		searchInput:    ti,
+		titleInput:     titleIn,
+		chatInput:      chatIn,
+		filepicker:     fp,
+		viewport:       viewport.New(0, 0),
+		chatViewport:   viewport.New(0, 0),
+		eventsViewport: viewport.New(0, 0),
+		spinner:        sp,
 	}
 }
 
@@ -119,6 +145,7 @@ func (m Model) Init() tea.Cmd {
 		m.filepicker.Init(),
 		cmdLoadMe(m.client),
 		cmdLoadList(m.client, 50, 0),
+		cmdPollTick(),
 	)
 }
 
@@ -140,4 +167,23 @@ func (m Model) selectedMeetingID() string {
 		return m.meetings[m.cursor].MeetingID
 	}
 	return ""
+}
+
+func (m *Model) recordEvent(meetingID, text string) {
+	if meetingID == "" || text == "" {
+		return
+	}
+	m.eventHistory[meetingID] = append(m.eventHistory[meetingID], eventEntry{
+		At:   time.Now(),
+		Text: text,
+	})
+}
+
+func isProcessingStatus(status string) bool {
+	switch status {
+	case "created", "processing", "transcribed", "summarized", "queued":
+		return true
+	default:
+		return false
+	}
 }
