@@ -19,6 +19,7 @@ type mockClient struct {
 	meFunc         func(ctx context.Context) (api.User, error)
 	listFunc       func(ctx context.Context, limit, offset int) ([]api.ListItem, error)
 	getFunc        func(ctx context.Context, id string) (api.MeetingCard, error)
+	statusFunc     func(ctx context.Context, id string) (api.StatusView, error)
 	createFunc     func(ctx context.Context, path, title string) (api.CreatedResponse, error)
 	addFileFunc    func(ctx context.Context, meetingID, path string, part int) (api.AddFileResponse, error)
 	transcriptFunc func(ctx context.Context, id string) (string, error)
@@ -40,6 +41,13 @@ func (m *mockClient) List(ctx context.Context, limit, offset int) ([]api.ListIte
 		return m.listFunc(ctx, limit, offset)
 	}
 	return nil, nil
+}
+
+func (m *mockClient) Status(ctx context.Context, id string) (api.StatusView, error) {
+	if m.statusFunc != nil {
+		return m.statusFunc(ctx, id)
+	}
+	return api.StatusView{}, nil
 }
 
 func (m *mockClient) Get(ctx context.Context, id string) (api.MeetingCard, error) {
